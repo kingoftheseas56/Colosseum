@@ -700,7 +700,7 @@
         }
       ],
       "platform_constraints": [
-        "Reader 2 deterministic CTests are Windows-labeled; audiobook pages have Android dock-inset bindings and desktop-specific window controls."
+        "The reader shell retains Windows-specific deterministic checks. Reader 4 and Read Along both use PlutoBook. Audiobook controls adapt to the Android dock and desktop window."
       ],
       "relations": [
         "page-biblio-world",
@@ -730,7 +730,9 @@
         "qml/ReadingDesk.qml",
         "qml/AudiobookBridgeData.js",
         "qml/AudiobookShelfApi.js",
-        "native/ProgressStore.h"
+        "native/ProgressStore.h",
+        "native/reader4/NativeReader.qml",
+        "qml/reader2/PlutoSurface.qml"
       ]
     },
     {
@@ -796,7 +798,7 @@
           "provenance": [
             {
               "path": "qml/Main.qml",
-              "contains": "function openTheatreSeries(item, pickerIntent)"
+              "contains": "function openTheatreSeries(item, pickerIntent, opener)"
             }
           ]
         }
@@ -1214,11 +1216,11 @@
           "name": "VinylAppWorld",
           "path": "qml/vinyl/VinylAppWorld.qml",
           "confidence": "observed",
-          "responsibility": "Production runtime wrapper and house shell, desktop full-window details and readiness.",
+          "responsibility": "Hosts Vinyl and its full-window detail pages. Signals readiness through the house shell.",
           "provenance": [
             {
               "path": "qml/vinyl/VinylAppWorld.qml",
-              "contains": "fullWindowDetails: Qt.platform.os !== \"android\""
+              "contains": "fullWindowDetails: true"
             }
           ]
         },
@@ -3311,7 +3313,7 @@
           "provenance": [
             {
               "path": "qml/HallArtwork.js",
-              "contains": "const publishedAssets ="
+              "contains": "function urls(franchise, content)"
             }
           ]
         }
@@ -3845,7 +3847,6 @@
         "boot splash",
         "startup loader",
         "opening sequence",
-        "cover prefetch",
         "startup animation"
       ],
       "source_roots": [
@@ -3865,11 +3866,11 @@
           "name": "BootSplash",
           "path": "qml/BootSplash.qml",
           "confidence": "observed",
-          "responsibility": "Owns image prefetch, progress, timeout and completion.",
+          "responsibility": "Finishes the splash when the launch destination is ready or the live reload skips warmup.",
           "provenance": [
             {
               "path": "qml/BootSplash.qml",
-              "contains": "function startPrefetch(extraUrls)"
+              "contains": "function completeIfReady()"
             }
           ]
         },
@@ -3927,7 +3928,7 @@
         "path": "qml/Main.qml",
         "anchor": "BootSplash {",
         "route": "direct",
-        "note": "Main drives prefetch flag, Vinyl inclusion, Android start-world transition and fade."
+        "note": "Main supplies launchDestination.ready, optional Vinyl presentation and the shell fade."
       }
     },
     {
@@ -4495,7 +4496,7 @@
           "provenance": [
             {
               "path": "qml/Main.qml",
-              "contains": "function requestTheatreRemoval(entry)"
+              "contains": "function requestTheatreRemoval(entry, clearProgress)"
             }
           ]
         }
@@ -6530,11 +6531,11 @@
           "name": "MangaChapterSeriesView",
           "path": "qml/MangaChapterSeriesView.qml",
           "confidence": "observed",
-          "responsibility": "Chapter catalogue, page selector and language/read-mode actions.",
+          "responsibility": "Opens catalogue rows and handles language, selection and batch downloads.",
           "provenance": [
             {
               "path": "qml/MangaChapterSeriesView.qml",
-              "contains": "function selectPage(index)"
+              "contains": "function openRow(c)"
             }
           ]
         },
@@ -6558,7 +6559,7 @@
           "provenance": [
             {
               "path": "qml/MangaSeriesSharedHeader.qml",
-              "contains": "objectName: \"mangaHeaderCoverFallback\""
+              "contains": "objectName: \"mangaHeroCover\""
             }
           ]
         },
@@ -7080,7 +7081,6 @@
       "aliases": [
         "comic series",
         "comic series page",
-        "comic db ledger",
         "gcd comic editions",
         "getcomics shelf",
         "comic catalogue detail"
@@ -7089,7 +7089,6 @@
         "qml/ComicSeries.qml",
         "qml/ComicSeriesPage.qml",
         "qml/ComicIssueCatalogue.qml",
-        "qml/ComicDbLedger.qml",
         "qml/ComicResolve.js",
         "qml/ComicDownloadRoute.js",
         "qml/ComicActivityHelpers.js",
@@ -7106,11 +7105,11 @@
           "name": "ComicSeries",
           "path": "qml/ComicSeries.qml",
           "confidence": "observed",
-          "responsibility": "GetComics release shelf with opt-in acquisition, collection identity and read/download intent.",
+          "responsibility": "Loads releases and opens the shared issue catalogue, source picker and reading actions.",
           "provenance": [
             {
               "path": "qml/ComicSeries.qml",
-              "contains": "function requestGetComics(resume)"
+              "contains": "function requestTankorent(resume)"
             }
           ]
         },
@@ -7118,7 +7117,7 @@
           "name": "ComicSeriesPage",
           "path": "qml/ComicSeriesPage.qml",
           "confidence": "observed",
-          "responsibility": "LOCG/GCD title page resolves metadata, hosts ledger and torrent source sheet.",
+          "responsibility": "Resolves series metadata and opens the issue catalogue and torrent sources.",
           "provenance": [
             {
               "path": "qml/ComicSeriesPage.qml",
@@ -7127,14 +7126,14 @@
           ]
         },
         {
-          "name": "ComicDbLedger",
-          "path": "qml/ComicDbLedger.qml",
+          "name": "ComicIssueCatalogue",
+          "path": "qml/ComicIssueCatalogue.qml",
           "confidence": "observed",
-          "responsibility": "DB-centered editions/coverage, collection action, GetComics gate and edition cancel.",
+          "responsibility": "Loads the issue catalogue and connects issues to releases in both comic series views.",
           "provenance": [
             {
-              "path": "qml/ComicDbLedger.qml",
-              "contains": "function requestGetComics(owner, resume)"
+              "path": "qml/ComicIssueCatalogue.qml",
+              "contains": "function loadSeries(id, request)"
             }
           ]
         },
@@ -7154,11 +7153,11 @@
           "name": "ComicSeriesPage",
           "path": "qml/ComicSeriesPage.qml",
           "confidence": "observed",
-          "responsibility": "Selects DB-centered detail for available native catalogue series.",
+          "responsibility": "Connects the issue catalogue to local copies and online sources.",
           "provenance": [
             {
               "path": "qml/ComicSeriesPage.qml",
-              "contains": "ComicDbLedger {"
+              "contains": "ComicIssueCatalogue {"
             }
           ]
         }
@@ -7180,7 +7179,8 @@
         "tests/test_locg_api_p0.ps1",
         "tests/test_comics_catalog_db.ps1",
         "tests/test_comics_sources_p0.ps1",
-        "tests/pinned_universe_comic_routes_test.mjs"
+        "tests/pinned_universe_comic_routes_test.mjs",
+        "tests/qml/tst_comic_issue_catalogue.qml"
       ],
       "lanista_scenarios": [
         "tests/lanista_scenarios/comics_catalogue_intelligence_smoke.json",
@@ -7199,13 +7199,13 @@
         "page-comic-reader"
       ],
       "known_constraints": [
-        "Separate Main.qml loaders for ComicSeries.qml and ComicSeriesPage.qml; GCD ledger is nested in the latter. Catalogue-only releases are not downloadable; GetComics requires opt-in. The comics smoke covers world/catalogue graceful emptiness, not full ledger behavior."
+        "Main loads ComicSeries and ComicSeriesPage separately. Both use ComicIssueCatalogue. Check both routes when changing issue selection."
       ],
       "kind": "page",
       "qml_files": [
         "qml/ComicSeries.qml",
         "qml/ComicSeriesPage.qml",
-        "qml/ComicDbLedger.qml"
+        "qml/ComicIssueCatalogue.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
@@ -7810,7 +7810,7 @@
           "provenance": [
             {
               "path": "qml/AudiobookBridgeData.js",
-              "contains": "function describe(catalogue, downloads, book, pairing)"
+              "contains": "function describe(catalogue, downloads, book, pairing, streams)"
             }
           ]
         }
@@ -7861,7 +7861,7 @@
         "downloads"
       ],
       "known_constraints": [
-        "LibGen, Tankorent and AudioBookBay require their own enabled extensions; explicit setup can resume only the same book intent.",
+        "LibGen and AudioBookBay are Tankorent sites. Resume an explicit setup action only for its original book.",
         "Foreground Read intent is ephemeral; download engines are durable and continue after abandoning the page. Generation/identity guards prevent stale opens.",
         "Vault file ID and canonical work identity must not be conflated. Prefer pinned Apple identity to title lookup; ambiguous exact matches require selection.",
         "BiblioBookRail belongs to Explore, not this detail page."
@@ -7884,7 +7884,7 @@
         "native/torrent/BookTorrents.h",
         "native/engine/BiblioCatalog.h",
         "native/engine/VaultLibrary.h",
-        "qml/AbbApi.js",
+        "qml/AudiobookReleases.js",
         "qml/EssentialInstall.js",
         "qml/ExtensionsCatalog.js",
         "qml/AudiobookFlow.qml",
@@ -7901,7 +7901,8 @@
       ],
       "source_roots": [
         "qml/Bookshelf.qml",
-        "qml/CoverFan.qml"
+        "qml/CoverFan.qml",
+        "qml/HomeWidgetCarousel.qml"
       ],
       "entry_points": [
         "qml/Bookshelf.qml"
@@ -7942,10 +7943,10 @@
         "qml/CoverFan.qml"
       ],
       "host": {
-        "path": "qml/HomeWidgetCarousel.qml",
-        "anchor": "Bookshelf {",
-        "route": "direct",
-        "note": "Bookshelf is one of the slides in the widget carousel that opens Home; opens Tankoban on title or cover click."
+        "path": "qml/Main.qml",
+        "anchor": "HomeWidgetCarousel {",
+        "route": "nested",
+        "note": "HomeWidgetCarousel hosts Bookshelf. Book covers open Tankoban."
       },
       "related_files": [
         "qml/CatalogueVisualMetrics.js",
@@ -10461,7 +10462,7 @@
     {
       "id": "page-book-reader",
       "kind": "page",
-      "display_name": "Book reader",
+      "display_name": "Reader 4 and Read Along",
       "aliases": [
         "book reader",
         "ebook reader",
@@ -10473,47 +10474,55 @@
         "read-along",
         "audiobook read along",
         "manual sync point",
-        "book reader search"
+        "book reader search",
+        "Reader 4",
+        "Reader4",
+        "PlutoBook",
+        "Read Along",
+        "Read Along Player",
+        "PlutoSurface",
+        "PlutoPaper",
+        "native EPUB",
+        "narration effects"
       ],
       "source_roots": [
         "qml/reader2",
         "native/reader2",
         "native/reader",
-        "native/platform/android/src/org/colosseum/reader",
-        "qml/reader2/Paper.qml",
-        "qml/reader2/ReaderChrome.qml",
-        "qml/reader2/ReaderKeyboardArea.qml",
-        "qml/reader2/ReaderShell.qml",
-        "qml/reader2/RulerOverlay.qml",
-        "qml/reader2/Theme.qml"
+        "native/reader4",
+        "native/alignment/PlutoPaper.cpp",
+        "native/alignment/LiveNarration.cpp"
       ],
       "entry_points": [
         "qml/reader2/ReaderShell.qml",
-        "qml/reader2/ReaderPaper.qml"
+        "native/reader4/NativeReader.qml",
+        "qml/reader2/PlutoSurface.qml",
+        "native/reader4/ReaderPlugin.cpp",
+        "native/alignment/PlutoPaper.cpp"
       ],
       "qml_files": [
-        "qml/reader2/AndroidPaper.qml",
-        "qml/reader2/Paper.qml",
         "qml/reader2/ReaderChrome.qml",
         "qml/reader2/ReaderKeyboardArea.qml",
         "qml/reader2/ReaderOverlay.qml",
-        "qml/reader2/ReaderPaper.qml",
         "qml/reader2/ReaderShell.qml",
         "qml/reader2/RulerOverlay.qml",
-        "qml/reader2/Theme.qml"
+        "qml/reader2/Theme.qml",
+        "qml/reader2/PlutoSurface.qml",
+        "qml/reader2/ReadAlongHud.qml",
+        "qml/reader2/ReadAlongPanel.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
-        "anchor": "source: \"reader2/ReaderShell.qml\"",
+        "anchor": "source: pdfBook ? \"comicreader/BiblioPdfReader.qml\" : \"reader2/ReaderShell.qml\"",
         "route": "direct",
-        "note": "bookReaderLayer loads the ReaderShell, injects shared audioSession/bookMeta, opens the book with audiobook arrival key, and wires close/minimize/fullscreen and audiobook player handoff."
+        "note": "The book layer routes PDF to BiblioPdfReader. ReaderShell opens EPUB with Reader 4 for reading or the separate Read Along player for narration."
       },
       "owners": [
         {
           "name": "ReaderShell",
           "path": "qml/reader2/ReaderShell.qml",
           "confidence": "observed",
-          "responsibility": "Production reader root: opens Reader 4 for reading, publication lifecycle, progress, pairing and Read Along.",
+          "responsibility": "Chooses Reader 4 or Read Along, restores the book position and connects the shared audiobook session.",
           "provenance": [
             {
               "path": "qml/reader2/ReaderShell.qml",
@@ -10526,38 +10535,42 @@
           ]
         },
         {
-          "name": "ReaderPaper",
-          "path": "qml/reader2/ReaderPaper.qml",
+          "name": "Reader 4",
+          "path": "native/reader4/NativeReader.qml",
           "confidence": "observed",
-          "responsibility": "Selects platform paper and forwards the common publication command/event interface.",
+          "responsibility": "Reader-paced EPUB pages, text selection, settings and navigation. Uses the native PlutoBook engine.",
           "provenance": [
             {
-              "path": "qml/reader2/ReaderPaper.qml",
-              "contains": "source: Qt.platform.os === \"android\" ? \"AndroidPaper.qml\" : \"Paper.qml\""
+              "path": "native/reader4/NativeReader.qml",
+              "contains": "EpubEngine { id: reader }"
             }
           ]
         },
         {
-          "name": "AndroidPaper",
-          "path": "qml/reader2/AndroidPaper.qml",
+          "name": "Reader 4 EPUB engine",
+          "path": "native/reader4/ReaderPlugin.cpp",
           "confidence": "observed",
-          "responsibility": "Android foreign WebView WindowContainer adapter for shared paper commands and events.",
+          "responsibility": "Loads EPUB chapters, lays out pages and exposes word geometry through the patched PlutoBook build.",
           "provenance": [
             {
-              "path": "qml/reader2/AndroidPaper.qml",
-              "contains": "property bool covered: false"
+              "path": "native/reader4/ReaderPlugin.cpp",
+              "contains": "qmlRegisterType<Reader>(\"Reader4\",1,0,\"EpubEngine\")"
+            },
+            {
+              "path": "native/reader4/ReaderPlugin.cpp",
+              "contains": "#include \"plutobook.h\""
             }
           ]
         },
         {
-          "name": "ReaderOverlay",
+          "name": "Reader overlay",
           "path": "qml/reader2/ReaderOverlay.qml",
           "confidence": "observed",
-          "responsibility": "Platform-aware chrome layering: Android native child windows or main scene; plain Item on desktop.",
+          "responsibility": "Hosts the QML surface and routes television key input.",
           "provenance": [
             {
               "path": "qml/reader2/ReaderOverlay.qml",
-              "contains": "readonly property bool nativeOverlay: Qt.platform.os === \"android\" && nativeWindow"
+              "contains": "default property alias surfaceData: surfaceItem.data"
             }
           ]
         },
@@ -10598,14 +10611,18 @@
           ]
         },
         {
-          "name": "Paper",
-          "path": "qml/reader2/Paper.qml",
+          "name": "Read Along player",
+          "path": "qml/reader2/PlutoSurface.qml",
           "confidence": "observed",
-          "responsibility": "Desktop Qt WebEngine publication surface; exposes only the restricted native paper gate on the QWebChannel.",
+          "responsibility": "Presents narration-paced text and applies the seven QML motion styles. The effects belong to Read Along.",
           "provenance": [
             {
-              "path": "qml/reader2/Paper.qml",
-              "contains": "channel.registerObject(\"bridge\", Reader2Bridge.paperGate)"
+              "path": "qml/reader2/PlutoSurface.qml",
+              "contains": "readonly property int effect:"
+            },
+            {
+              "path": "qml/reader2/ReaderShell.qml",
+              "contains": "sourceComponent: PlutoSurface {"
             }
           ]
         },
@@ -10613,7 +10630,7 @@
           "name": "Reader2Bridge",
           "path": "native/reader2/Reader2Bridge.h",
           "confidence": "observed",
-          "responsibility": "Native reader seam and authorized publication access; exposes shared stores and dictionary to trusted QML, not the untrusted paper.",
+          "responsibility": "Provides book identity and profile-scoped progress and reader stores to QML.",
           "provenance": [
             {
               "path": "native/reader2/Reader2Bridge.h",
@@ -10626,14 +10643,26 @@
           ]
         },
         {
-          "name": "AndroidEbookRenderer",
-          "path": "native/reader2/AndroidEbookRenderer.h",
+          "name": "Read Along renderer",
+          "path": "native/alignment/PlutoPaper.cpp",
           "confidence": "observed",
-          "responsibility": "Native Android publication renderer behind AndroidPaper.",
+          "responsibility": "Uses PlutoBook to lay out the EPUB and supply word images and positions to PlutoSurface.",
           "provenance": [
             {
-              "path": "native/reader2/AndroidEbookRenderer.h",
-              "contains": "class AndroidEbookRenderer final : public QObject"
+              "path": "native/alignment/PlutoPaper.cpp",
+              "contains": "setContextProperty(\"PlutoReadAlong\", new PlutoPaper(engine))"
+            }
+          ]
+        },
+        {
+          "name": "Read Along controls",
+          "path": "qml/reader2/ReadAlongHud.qml",
+          "confidence": "observed",
+          "responsibility": "Provides playback controls and time-based seeking for Read Along.",
+          "provenance": [
+            {
+              "path": "qml/reader2/ReadAlongHud.qml",
+              "contains": "objectName: \"readAlongHud\""
             }
           ]
         }
@@ -10678,14 +10707,16 @@
         "tests/test_book_reader_minimize_p0.ps1",
         "tests/test_keyboard_readers.py",
         "tests/test_android_reader_boundary.py",
-        "tests/test_android_reader_session.py",
-        "tests/android_reader_boot_test.mjs",
-        "tests/android_reader_fonts_test.mjs",
+        "tests/android/readalong_probe.cpp",
+        "native/reader4/tests/tst_native4.qml",
+        "tests/readalong_pluto_harness.qml",
         "tests/android_reader_gesture_cancel_test.mjs",
         "tests/qml/tst_reader_keyboard_area_events.qml",
         "tests/qml/tst_reader_keyboard_visibility.qml",
         "tests/qml/tst_reader_audiobook_bar.qml",
-        "tests/qml/tst_audiobook_wiring_w3.qml"
+        "tests/qml/tst_audiobook_wiring_w3.qml",
+        "tests/reader4_unix/quick.cpp",
+        "tests/readalong_check.cpp"
       ],
       "lanista_scenarios": [
         "tests/lanista_scenarios/biblio_downloaded_epub_read_journey.json",
@@ -10694,9 +10725,8 @@
       ],
       "context": [],
       "platform_constraints": [
-        "Desktop reads in Reader 4 (native/reader4); Paper.qml / Qt WebEngine is only the Read Along page. Android loads AndroidPaper.qml and native AndroidEbookRenderer rather than importing QtWebEngine.",
-        "Android native WebView overlays need native chrome windows; full-screen scene sheets hide the paper, while appearance uses a native overlay to keep the live page visible.",
-        "Android touch selection targets and soft keyboard overlap differ from desktop; top bar hides desktop window actions and switches to compact layout below 600 logical pixels."
+        "Desktop and Android use native PlutoBook for Reader 4 and Read Along. The Android build links the patched library for its target ABI.",
+        "Read Along requires a supported EPUB and playable recording. Its controls belong to the narration session."
       ],
       "relations": [
         "biblio",
@@ -10708,18 +10738,16 @@
       "related_files": [
         "qml/reader2/qmldir",
         "native/reader2/Reader2Bridge.h",
-        "native/reader2/AndroidEbookRenderer.h",
-        "native/platform/android/src/org/colosseum/reader/AndroidEbookHost.java",
-        "native/platform/android/src/org/colosseum/reader/ReaderPublicationSession.java",
+        "native/reader4/plutobook-0.21.patch",
+        "native/reader4/android.cmake",
+        "native/cmake/android_readalong.cmake",
+        "qml/comicreader/BiblioPdfReader.qml",
         "tests/lanista_capture/biblio_reader.json"
       ],
       "known_constraints": [
-        "The common paper protocol must be maintained across desktop and Android; avoid unconditional QtWebEngine imports in Android reader entry points.",
-        "Reader relocation provides chapter text; do not infer it from CFI or TOC ordinal. Provider URI is not durable Android book identity.",
-        "Full-screen sheet destination picks close after relocation or timeout, not concurrently with the jump.",
-        "Keyboard focus pins chrome; pointer focus must not defeat idle hiding.",
-        "Read-along follow is gated by chapter alignment; pairing identity is distinct from recording identity; manual sync actions require available book/audio state and respect sealed personal state. Main injects the shared audiobook session, not a new reader-local player.",
-        "Desktop paper QWebChannel receives Reader2Bridge.paperGate only; do not expose the unrestricted Reader2Bridge to publication content."
+        "Reader 4 and Read Along share the EPUB engine but have independent surfaces. Keep page navigation in Reader 4 and playback, seeking and motion effects in Read Along.",
+        "Main passes the existing audiobook session into ReaderShell. Book progress and recording position have separate identities.",
+        "The reader2 directory name remains for shell code and stores. The old browser publication renderer was removed."
       ]
     },
     {
@@ -10984,7 +11012,7 @@
         "audiobook session",
         "audiobook playback engine",
         "recording progress",
-        "read along",
+        "Read Along audio session",
         "audiobook chapter sync"
       ],
       "source_roots": [
@@ -11032,7 +11060,7 @@
           "provenance": [
             {
               "path": "qml/AudiobookBridgeData.js",
-              "contains": "function describe(catalogue, downloads, book, pairing)"
+              "contains": "function describe(catalogue, downloads, book, pairing, streams)"
             }
           ]
         },
@@ -11766,7 +11794,7 @@
           "provenance": [
             {
               "path": "qml/Main.qml",
-              "contains": "function openWallpaperSearch(world)"
+              "contains": "function openWallpaperSearch(world, invoker)"
             }
           ]
         }
@@ -12705,7 +12733,7 @@
           "provenance": [
             {
               "path": "qml/MangaLivePageStore.qml",
-              "contains": "function open(id, sid)"
+              "contains": "function open(id, sid, comicIssue)"
             }
           ]
         },
@@ -13070,26 +13098,26 @@
         "audiobook recording details"
       ],
       "source_roots": [
-        "qml/audiobook/AudiobookBookPage.qml",
-        "qml/audiobook/AudiobookBookPageData.js",
+        "qml/BiblioBook.qml",
+        "qml/AudiobookReleases.js",
         "qml/AudiobookFlow.qml",
         "qml/AudiobookFlowData.js",
         "qml/AudiobookBridgeData.js"
       ],
       "entry_points": [
-        "qml/audiobook/AudiobookBookPage.qml",
+        "qml/BiblioBook.qml",
         "qml/AudiobookFlow.qml"
       ],
       "owners": [
         {
-          "name": "AudiobookBookPage",
-          "path": "qml/audiobook/AudiobookBookPage.qml",
+          "name": "BiblioBook",
+          "path": "qml/BiblioBook.qml",
           "confidence": "observed",
-          "responsibility": "Displays work details, series/narrator/runtime facts, local recordings, save/listen/download actions and their status.",
+          "responsibility": "Shared book details with Read, Listen and Read Along actions and selection of a recording.",
           "provenance": [
             {
-              "path": "qml/audiobook/AudiobookBookPage.qml",
-              "contains": "objectName: \"audiobookBookPage\""
+              "path": "qml/BiblioBook.qml",
+              "contains": "function openRecording(key)"
             }
           ]
         },
@@ -13106,14 +13134,14 @@
           ]
         },
         {
-          "name": "AudiobookBookPageData",
-          "path": "qml/audiobook/AudiobookBookPageData.js",
+          "name": "AudiobookReleases",
+          "path": "qml/AudiobookReleases.js",
           "confidence": "observed",
-          "responsibility": "Pure work/recording projection, series sorting, selected edition and primary action calculation.",
+          "responsibility": "Builds recording choices for the book from title, author and site results.",
           "provenance": [
             {
-              "path": "qml/audiobook/AudiobookBookPageData.js",
-              "contains": "function primaryAction(built, record, local, states)"
+              "path": "qml/AudiobookReleases.js",
+              "contains": "function bookCatalogue(title, author, likely, done, service)"
             }
           ]
         },
@@ -13137,7 +13165,7 @@
           "provenance": [
             {
               "path": "qml/AudiobookBridgeData.js",
-              "contains": "function describe(catalogue, downloads, book, pairing)"
+              "contains": "function describe(catalogue, downloads, book, pairing, streams)"
             }
           ]
         }
@@ -13153,7 +13181,7 @@
         }
       ],
       "checks": [
-        "tests/qml/tst_AudiobookSeriesLabel.qml",
+        "tests/audiobook_torrent_transport/biblio_audiobook_test.mjs",
         "tests/qml/tst_audiobook_wiring_w2.qml",
         "tests/qml/tst_audiobook_wiring_w3.qml",
         "tests/audiobook_bridge_data_test.mjs",
@@ -13180,21 +13208,20 @@
       ],
       "kind": "page",
       "qml_files": [
-        "qml/audiobook/AudiobookBookPage.qml",
+        "qml/BiblioBook.qml",
         "qml/BiblioLocalCopies.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
         "anchor": "AudiobookFlow {",
         "route": "nested",
-        "note": "Main's AudiobookFlow routeStack bookPage Component instantiates Audiobook.AudiobookBookPage; routes from world, search, reader, Universe or Vault carry work and recording IDs."
+        "note": "AudiobookFlow hosts BiblioBook on its route stack with the selected work and recording IDs."
       },
       "related_files": [
         "native/engine/AudiobookCatalog.h",
         "native/engine/AudiobookDownloader.h",
         "qml/AudiobookSmartDownload.js",
         "qml/BiblioMatchPicker.qml",
-        "qml/BiblioBook.qml",
         "native/engine/VaultLibrary.h"
       ]
     },
@@ -13368,7 +13395,7 @@
         "qml/audiobook/AudiobookSourcesPage.qml",
         "qml/AudiobookFlow.qml",
         "qml/AudiobookSmartDownload.js",
-        "qml/AbbApi.js"
+        "qml/AudiobookReleases.js"
       ],
       "entry_points": [
         "qml/audiobook/AudiobookSourcesPage.qml",
@@ -13462,7 +13489,7 @@
         "qml/EssentialInstall.js",
         "qml/ExtensionsCatalog.js",
         "qml/DownloadsPage.qml",
-        "qml/audiobook/AudiobookBookPage.qml"
+        "qml/BiblioBook.qml"
       ]
     },
     {
@@ -13507,11 +13534,11 @@
           "name": "AudiobookTorrentTransport",
           "path": "native/engine/AudiobookTorrentTransport.h",
           "confidence": "observed",
-          "responsibility": "Generation-bound native torrent transport with private destination, file admission, bounded stall phases, completion and settlement.",
+          "responsibility": "Tracks acquisition by generation and handles file admission, file list stalls and completion.",
           "provenance": [
             {
               "path": "native/engine/AudiobookTorrentTransport.h",
-              "contains": "enum class StallPhase { None, FileList, AudioData };"
+              "contains": "enum class StallPhase { None, FileList };"
             }
           ]
         },
@@ -13611,7 +13638,7 @@
         "native/engine/AudiobookRecordingMatch.cpp",
         "native/torrent/AudiobookTorrents.h",
         "native/AudioPairingStore.h",
-        "qml/AbbApi.js",
+        "qml/AudiobookReleases.js",
         "qml/ExtensionsCatalog.js",
         "qml/DownloadsPage.qml",
         "qml/AudiobookFlowData.js"
@@ -14356,7 +14383,7 @@
       "source_roots": [
         "qml/vinyl/VinylAlbumPage.qml",
         "qml/vinyl/VinylAlbumSections.qml",
-        "qml/vinyl/VinylTrackRow.qml",
+        "qml/VinylTrackRow.qml",
         "qml/vinyl/VinylArtwork.qml",
         "qml/vinyl/VinylBarcode.qml",
         "qml/vinyl/VinylArtistLinks.qml",
@@ -14371,7 +14398,7 @@
       "qml_files": [
         "qml/vinyl/VinylAlbumPage.qml",
         "qml/vinyl/VinylAlbumSections.qml",
-        "qml/vinyl/VinylTrackRow.qml",
+        "qml/VinylTrackRow.qml",
         "qml/vinyl/VinylArtwork.qml",
         "qml/vinyl/VinylBarcode.qml",
         "qml/vinyl/VinylArtistLinks.qml",
@@ -17369,7 +17396,7 @@
           "name": "Native content composition",
           "path": "native/main.cpp",
           "confidence": "observed",
-          "responsibility": "Configures starter and API cache, optional artwork endpoint/image provider, exposes Content and refreshes while application is active.",
+          "responsibility": "Loads the content starter bundle and configures the artwork provider.",
           "provenance": [
             {
               "path": "native/main.cpp",
@@ -17377,7 +17404,7 @@
             },
             {
               "path": "native/main.cpp",
-              "contains": "COLOSSEUM_UNIVERSE_ART_URL"
+              "contains": "sourceContent->configureArtwork("
             }
           ]
         },
@@ -18680,9 +18707,7 @@
         "native/SessionStore.h",
         "native/feria/FeriaBrowserRuntime.cpp",
         "native/feria/FeriaBrowserPolicy.cpp",
-        "native/feria/FeriaBrowserOperations.cpp",
-        "native/feria/provider-host/FeriaHostItem.cpp",
-        "native/feria/provider-host/FeriaProviderHost.cpp"
+        "native/feria/FeriaBrowserOperations.cpp"
       ],
       "owners": [
         {
@@ -18969,7 +18994,7 @@
         "tests/feria_resume_repairs_test.mjs",
         "tests/feria_connectors_test.mjs",
         "tests/feria_youtube_music_test.mjs",
-        "tests/feria_provider_web_compat_test.mjs",
+        "tests/feria_media_contract_test.cpp",
         "tests/feria_resume_probe/tst_media_session.qml",
         "tests/feria_wrapper_probe/tst_wrapper_store.qml",
         "tests/feria_host_probe/FeriaReadingSmoke.qml"
@@ -22329,7 +22354,7 @@
         "torrentscsv",
         "music torrent matching",
         "audiobook torrent search",
-        "audiobookbay worker",
+        "AudioBookBay site",
         "ABB search"
       ],
       "source_roots": [
@@ -22345,7 +22370,9 @@
         "native/torrent/TorrentIndexer.h",
         "native/torrent/TorrentResult.h",
         "server/tankorent-worker",
-        "qml/AbbApi.js"
+        "qml/AudiobookReleases.js",
+        "native/torrent/TankorentSiteBridge.h",
+        "server/tankorent-worker/sites/audiobookbay.json"
       ],
       "entry_points": [
         "native/torrent/TankorentSearchService.cpp",
@@ -22353,7 +22380,7 @@
         "server/tankorent-worker/src/worker.mjs",
         "native/torrent/AudiobookTorrents.h",
         "native/torrent/MusicTorrentMatcher.h",
-        "qml/AbbApi.js"
+        "qml/AudiobookReleases.js"
       ],
       "owners": [
         {
@@ -22384,7 +22411,7 @@
           "name": "Tankorent Worker",
           "path": "server/tankorent-worker/src/worker.mjs",
           "confidence": "observed",
-          "responsibility": "Provider metadata fetch/parser; bounded requests, redirect/result validation, health/manifest, POST search plus ABB search/detail.",
+          "responsibility": "Worker metadata search, provider request limits, response validation and health.",
           "provenance": [
             {
               "path": "server/tankorent-worker/src/worker.mjs",
@@ -22392,7 +22419,7 @@
             },
             {
               "path": "server/tankorent-worker/src/worker.mjs",
-              "contains": "const result = isAbb ? await lookupAbb"
+              "contains": "async function searchSource(source, input, fetchImpl, budget)"
             }
           ]
         },
@@ -22461,18 +22488,30 @@
           ]
         },
         {
-          "name": "AbbApi",
-          "path": "qml/AbbApi.js",
+          "name": "AudioBookBay releases",
+          "path": "qml/AudiobookReleases.js",
           "confidence": "observed",
-          "responsibility": "Worker-backed audiobookbay search/detail with bounded transient lookup retry and response validation.",
+          "responsibility": "Adapts search and detail calls to the native TankorentSites service and matches releases to the book.",
           "provenance": [
             {
-              "path": "qml/AbbApi.js",
-              "contains": "// Search and detail use the existing Tankorent Worker."
+              "path": "qml/AudiobookReleases.js",
+              "contains": "function adapter(service)"
             },
             {
-              "path": "qml/AbbApi.js",
-              "contains": "function requestAttempt(timeoutMs, retry)"
+              "path": "qml/AudiobookFlow.qml",
+              "contains": "Releases.adapter(typeof TankorentSites"
+            }
+          ]
+        },
+        {
+          "name": "Tankorent site bridge",
+          "path": "native/torrent/TankorentSiteBridge.h",
+          "confidence": "observed",
+          "responsibility": "Runs site searches and resolves listing details for QML.",
+          "provenance": [
+            {
+              "path": "native/torrent/TankorentSiteBridge.h",
+              "contains": "class TankorentSiteBridge : public QObject"
             }
           ]
         }
@@ -22500,9 +22539,9 @@
         "tests/book_torrent_ranker_harness.cpp",
         "tests/comic_torrent_ranker_harness.cpp",
         "tests/music_torrent_matcher_harness.cpp",
-        "tests/abb_adapter_test.mjs",
-        "tests/abb_parse_test.mjs",
-        "tests/abb_lookup_retry_test.mjs",
+        "tests/audiobook_releases_title_retry_test.mjs",
+        "tests/tankorent_site_engine_harness.cpp",
+        "tests/audiobook_torrent_transport/biblio_audiobook_test.mjs",
         "tests/audiobook_smart_download_test.mjs",
         "server/tankorent-worker/tests/worker.test.mjs"
       ],
@@ -22525,7 +22564,7 @@
       ],
       "known_constraints": [
         "Production adapters: piratebay, exttorrents, torrentscsv, knaben. Knaben outside normal media allowlists; legacy direct adapters retained for fixtures.",
-        "Only ABB supports detail. Worker metadata only; ranking, file selection and transfers remain native.",
+        "The native site bridge resolves AudioBookBay listing details. Ranking, file selection and transfers remain native.",
         "Production categoryFor omits music category unlike legacy PirateBayIndexer.h.",
         "Music matching is fail-closed on ambiguous track identity, contradictory track/disc tags or unsupported single-file CUE images; query planning prefers artist+album then artist+track."
       ]
@@ -24890,11 +24929,11 @@
           "name": "Windows package staging",
           "path": "scripts/installer/package_release.sh",
           "confidence": "observed",
-          "responsibility": "Assembles tagged source plus runtime, restores archive-excluded artwork without overwriting root archive files, validates release gates and Nuvio host/notices, prunes non-runtime payload, stages API content, enforces size ceiling.",
+          "responsibility": "Stages a verified source and runtime, checks release flags, prunes build files and enforces the installer size limit.",
           "provenance": [
             {
               "path": "scripts/installer/package_release.sh",
-              "contains": "archive_exclusions=()"
+              "contains": "MAX_INSTALLER_BYTES=$((300 * 1024 * 1024))"
             }
           ]
         },
@@ -25771,11 +25810,11 @@
           "name": "Android-only trailer selector",
           "path": "qml/+android/UniverseTrailerLayer.qml",
           "confidence": "observed",
-          "responsibility": "Preserves the shared trailer layer API without importing Vinyl; inert on Android.",
+          "responsibility": "Hosts trailer video from the shared session and handles Back while loading.",
           "provenance": [
             {
               "path": "qml/+android/UniverseTrailerLayer.qml",
-              "contains": "readonly property bool showing: false"
+              "contains": "readonly property bool showing: !!session && session.ephemeralTrailer && session.videoShown"
             }
           ]
         }
@@ -25877,7 +25916,7 @@
         "native/platform/BackgroundDownloadPolicy.h",
         "native/platform/android/src/org/colosseum/platform",
         "native/platform/android/src/org/colosseum/player",
-        "native/platform/android/src/org/colosseum/reader",
+        "native/reader4/android.cmake",
         "native/platform/android/src/org/colosseum/vault",
         "native/platform/android/src/org/colosseum/media",
         "native/platform/android/src/org/colosseum/feedback",
@@ -25892,7 +25931,7 @@
         "native/platform/android/src/org/colosseum/platform/ColosseumActivity.java",
         "native/platform/BackgroundDownloadBridge.cpp",
         "native/platform/android/src/org/colosseum/player/Media3PlayerHost.java",
-        "native/platform/android/src/org/colosseum/reader/AndroidEbookHost.java",
+        "native/reader4/android.cmake",
         "native/platform/android/src/org/colosseum/nuvio/NuvioProcessBridge.java"
       ],
       "related_files": [
@@ -25904,7 +25943,7 @@
         "native/player/androidmedia3item.cpp",
         "native/player/androidmedia3videonode.cpp",
         "native/player/MediaAdmissionProbe_android.cpp",
-        "native/reader2/AndroidEbookRenderer.cpp",
+        "native/cmake/android_readalong.cmake",
         "native/feedback/AndroidFeedbackBrowser.cpp",
         "native/nuvio/AndroidProcess.cpp",
         "native/engine/VaultThumbnailer_android.cpp"
@@ -26143,18 +26182,18 @@
           ]
         },
         {
-          "name": "Android EPUB WebView",
-          "path": "native/platform/android/src/org/colosseum/reader/AndroidEbookHost.java",
+          "name": "Android native EPUB",
+          "path": "native/reader4/android.cmake",
           "confidence": "observed",
-          "responsibility": "WebView-based publication host, source/CFI/generation open, command dispatch, resource responses and lifecycle; publication session owns source generation.",
+          "responsibility": "Links Reader 4 with patched PlutoBook and stages its assets. The Read Along build links the native word renderer.",
           "provenance": [
             {
-              "path": "native/platform/android/src/org/colosseum/reader/AndroidEbookHost.java",
-              "contains": "class AndroidEbookHost"
+              "path": "native/reader4/android.cmake",
+              "contains": "add_library(reader4_android OBJECT"
             },
             {
-              "path": "native/platform/android/src/org/colosseum/reader/ReaderPublicationSession.java",
-              "contains": "class ReaderPublicationSession"
+              "path": "native/cmake/android_readalong.cmake",
+              "contains": "target_sources(colosseum PRIVATE alignment/PlutoPaper.cpp"
             }
           ]
         },
@@ -26236,9 +26275,9 @@
         "tests/test_android_media3_subtitle_overlay.py",
         "tests/test_android_media3_track_selection.py",
         "tests/test_android_media3_renderer_contract.py",
-        "tests/test_android_reader_session.py",
+        "tests/android/readalong_probe.cpp",
         "tests/test_android_reader_boundary.py",
-        "tests/android/ReaderPublicationSessionTest.java",
+        "native/reader4/tests/tst_native4.qml",
         "tests/android/FeedbackNavigationPolicyTest.java",
         "tests/android_nuvio_bridge_test.py"
       ],
@@ -26248,7 +26287,7 @@
         "Runtime::requestStorageAccess and requestPermission emit requests, not proof of an OS permission grant; allFilesAccessGranted/requestAllFilesAccess are distinct JNI implementations. Android storage permission is rechecked by native/main.cpp on foreground.",
         "API 33+ predictive Back callback (animation phases API 34+) defers navigation until invocation; IME has priority. Android window adapter deliberately does not implement desktop chrome, PiP, move or resize.",
         "Foreground download host requires notification permission and visible-start gating; native download owners retain bytes and retry state. Android Java services are platform boundaries, not separate replacement apps.",
-        "Media3 uses Android native player facade; EPUB and feedback use native WebView hosts rather than desktop QtWebEngine. Nuvio service inclusion is conditional on COLOSSEUM_NUVIO_ANDROID."
+        "Media3 handles Android video. EPUB uses native PlutoBook. The feedback surface has its own WebView host."
       ],
       "relations": [
         "android-build",
@@ -26421,11 +26460,11 @@
           "name": "DockScreenshot",
           "path": "native/devtools/DockScreenshot.cpp",
           "confidence": "observed",
-          "responsibility": "GUI-thread QQuickWindow grab; asynchronously saves native-size PNG atomically to Pictures/Colosseum; persists camera preference.",
+          "responsibility": "Captures the current window with screen context and saves the requested evidence.",
           "provenance": [
             {
               "path": "native/devtools/DockScreenshot.cpp",
-              "contains": "void DockScreenshot::capture(QQuickWindow *window)"
+              "contains": "bool DockScreenshot::capture(QQuickWindow *window, const QVariantMap &context)"
             },
             {
               "path": "native/devtools/DockScreenshot.cpp",
@@ -26441,7 +26480,7 @@
           "provenance": [
             {
               "path": "native/devtools/DockVideoRecorder.cpp",
-              "contains": "void DockVideoRecorder::start(QQuickWindow *window)"
+              "contains": "bool DockVideoRecorder::begin(QQuickWindow *window, const QVariantMap &context, const QString &mode)"
             },
             {
               "path": "native/devtools/DockVideoRecorder.cpp",
@@ -26739,7 +26778,7 @@
             },
             {
               "path": "qml/RequestFormOverlay.qml",
-              "contains": "service.submit(kind, payload)"
+              "contains": "draftStore.submit(kind, payload)"
             }
           ]
         },

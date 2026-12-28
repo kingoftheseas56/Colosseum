@@ -35,6 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The strict check needs the map's original commit to identify changed sections.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
