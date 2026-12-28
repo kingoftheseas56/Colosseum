@@ -30,6 +30,7 @@ function describe(key, value) {
     if (key === "zoom") return "Zoom " + Math.round(value * 100) + "%"
     if (key === "muteSite") return value ? "Sound muted" : "Sound allowed"
     if (key === "allowTrackers") return value ? "Resource blocking off" : ""
+    if (key === "allowedHostRules") return "Imported rules allowed here · " + value.split(" ").length
     const rule = byKey[key]
     return rule ? (value ? rule.on : rule.off || "") : ""
 }

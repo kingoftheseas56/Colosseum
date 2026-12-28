@@ -22,11 +22,37 @@ Dialog {
     property bool pendingCache: false
     property bool cookieRequested: false
     property var resourceCounts: ({})
+    readonly property var allowedRules: (valid && site && browser.siteOptions?.allowedHostRules)
+        ? browser.siteOptions.allowedHostRules.split(" ") : []
+    property var ruleRows: []
     property bool showingRules: false
     readonly property bool filtering: !!(valid && site && browser.profileState?.filterActive
         && deck.policy?.blockedSiteRequests)
     function refreshRules() {
         resourceCounts = filtering ? deck.policy.blockedSiteRequests(browser) : ({})
+        const rows = Array.from(resourceCounts.rules || [])
+        // A saved exception must remain removable even after counters expire.
+        for (const rule of allowedRules)
+            if (!rows.some(row => row.rule === rule)) rows.push({rule, blocked:0})
+        ruleRows = rows
+    }
+    function toggleHostRule(row) {
+        if (!valid || !site || !row.rule) return
+        const rules = allowedRules.slice()
+        const index = rules.indexOf(row.rule)
+        if (index >= 0) rules.splice(index, 1)
+        else {
+            if (!filtering || !row.imported || browser.siteOptions.allowTrackers) return
+            if (rules.length >= 32) {
+                notice = "You can allow up to 32 imported rules per site."
+                return
+            }
+            rules.push(row.rule)
+        }
+        const next = Object.assign({}, browser.siteOptions)
+        if (rules.length) next.allowedHostRules = rules.join(" ")
+        else delete next.allowedHostRules
+        save(next)
     }
     onFilteringChanged: {
         showingRules = false
@@ -71,6 +97,7 @@ Dialog {
         finishCookieReview()
         permissions = []
         resourceCounts = ({})
+        ruleRows = []
         showingRules = false
         pendingCache = false
         notice = ""
@@ -275,14 +302,15 @@ Dialog {
                         }
                     }
                     ColumnLayout {
-                        visible: panel.filtering
+                        visible: panel.filtering || panel.allowedRules.length > 0
                         Layout.fillWidth: true
                         spacing: 3
                         RowLayout {
                             Layout.fillWidth: true
                             LabelText {
                                 objectName: "feriaBlockedCount"
-                                text: panel.resourceCounts.count === undefined ? "No blocking details available"
+                                text: !panel.filtering ? "Host blocking is off"
+                                    : panel.resourceCounts.count === undefined ? "No blocking details available"
                                     : "Blocked requests here  ·  " + panel.resourceCounts.count
                                 color: panel.resourceCounts.count ? theme.gold : theme.inkDim
                             }
@@ -299,14 +327,18 @@ Dialog {
                         LabelText {
                             visible: panel.showingRules
                             color: theme.inkDim
-                            text: "Recent matches across tabs at this address in the current profile. Each entry names the blocking rule."
+                            text: panel.ruleRows.some(row => row.imported) || panel.allowedRules.length
+                                ? "An exception allows this domain and its subdomains here. Other blocking rules still apply."
+                                : "Recent blocks across tabs on this site."
                         }
                         Repeater {
-                            model: panel.showingRules ? panel.resourceCounts.rules || [] : []
+                            model: panel.showingRules ? panel.ruleRows : []
                             delegate: RowLayout {
                                 id: hit
                                 required property var modelData
                                 required property int index
+                                readonly property bool allowed: panel.allowedRules.includes(modelData.rule)
+                                visible: !!modelData.blocked || allowed
                                 Layout.fillWidth: true
                                 LabelText {
                                     objectName: "feriaBlockedRule_" + hit.index
@@ -317,6 +349,15 @@ Dialog {
                                     Layout.fillWidth: false
                                     text: String(hit.modelData.blocked)
                                     color: theme.inkDim
+                                }
+                                ActionButton {
+                                    objectName: "feriaToggleHostRule_" + hit.index
+                                    visible: hit.allowed || !!hit.modelData.imported
+                                    enabled: hit.allowed || (panel.filtering && !panel.browser?.siteOptions?.allowTrackers)
+                                    variant: "link"
+                                    text: hit.allowed ? "Block again" : "Allow on this site"
+                                    Accessible.name: text + " · " + hit.modelData.rule
+                                    onClicked: panel.toggleHostRule(hit.modelData)
                                 }
                             }
                         }
@@ -331,6 +372,7 @@ Dialog {
                         }
                         FeriaBrowserCheckBox {
                             objectName: "feriaSite_allowTrackers"
+                            visible: panel.filtering
                             text: "Allow blocked resources on this site"
                             checked: !!panel.browser?.siteOptions?.allowTrackers
                             onClicked: panel.toggle("allowTrackers")

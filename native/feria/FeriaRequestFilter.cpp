@@ -70,10 +70,16 @@ public:
     bool configure(bool blockTrackers, const QStringList &extra, const QVariantMap &options,
                    bool securePages, bool noImages, bool noScripts, const QSet<QString> &imported) {
         QSet<QString> exceptions;
+        FeriaRequestRules::AllowedHostRules allowed;
         ContentRule images{noImages, {}}, scripts{noScripts, {}};
         for (auto it = options.cbegin(); it != options.cend(); ++it) {
             const auto site = it.value().toMap();
             if (site.value("allowTrackers").toBool()) exceptions.insert(it.key());
+            const auto text = site.value("allowedHostRules").toString();
+            if (blockTrackers && FeriaRequestRules::validAllowedHostRules(text)) {
+                const auto names = text.split(' ');
+                allowed.insert(it.key(), QSet<QString>(names.cbegin(), names.cend()));
+            }
             images.add(it.key(), site.value("noImages"));
             scripts.add(it.key(), site.value("noScripts"));
         }
@@ -88,6 +94,7 @@ public:
             clearSites();
         }
         m_exceptions = std::move(exceptions);
+        m_allowed = std::move(allowed);
         return blockTrackers || securePages || m_images.needed() || m_scripts.needed();
     }
     void interceptRequest(QWebEngineUrlRequestInfo &info) override {
@@ -121,7 +128,8 @@ public:
         }
         if (m_blocked.isEmpty()) return;
         FeriaRequestRules::Match hit;
-        if (!FeriaRequestRules::matches(m_blocked, m_exceptions, info.firstPartyUrl(), info.requestUrl(), &hit, m_imported)) return;
+        if (!FeriaRequestRules::matches(m_blocked, m_exceptions, info.firstPartyUrl(),
+                                        info.requestUrl(), &hit, m_imported, m_allowed)) return;
         info.block(true);
         m_total.fetch_add(1, std::memory_order_relaxed);
         // Count the configured rule, never the requested URL or subdomain.
@@ -139,6 +147,7 @@ public:
             ++(*counts)[hit.rule];
     }
     QVariantMap forSite(const QString &origin) {
+        QReadLocker lock(&m_lock);
         RuleCounts copy;
         {
             QMutexLocker stats(&m_stats);
@@ -148,7 +157,8 @@ public:
         QVariantList rules;
         for (auto it = copy.cbegin(); it != copy.cend(); ++it) {
             count += it.value();
-            rules.append(QVariantMap{{"rule", it.key()}, {"blocked", it.value()}});
+            rules.append(QVariantMap{{"rule", it.key()}, {"blocked", it.value()},
+                                     {"imported", m_imported.contains(it.key()) && !m_blocked.contains(it.key())}});
         }
         return {{"count", count}, {"rules", rules}};
     }
@@ -171,6 +181,7 @@ private:
     QSet<QString> m_blocked;
     QSet<QString> m_imported;
     QSet<QString> m_exceptions;
+    FeriaRequestRules::AllowedHostRules m_allowed;
     using RuleCounts = QMap<QString, qulonglong>;
     QMutex m_stats;
     QCache<QString, RuleCounts> m_sites{64};

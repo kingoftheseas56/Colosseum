@@ -100,6 +100,9 @@ bool validSiteOptions(const QVariantMap &options) {
             const double zoom = it->toDouble();
             if ((type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Double)
                 || !(zoom >= 0.25 && zoom <= 5.0)) return false;
+        } else if (it.key() == "allowedHostRules") {
+            if (it->metaType().id() != QMetaType::QString
+                || !FeriaRequestRules::validAllowedHostRules(it->toString())) return false;
         } else if (!QStringList{"dark", "noImages", "noScripts", "pauseAutoplay", "blockPopups",
                                "hideLocalIPs", "noAnimation", "noPdf", "keepAwake", "allowTrackers",
                                "noCanvasRead", "muteSite", "allowMultipleDownloads", "blockThirdPartyCookies"}.contains(it.key())

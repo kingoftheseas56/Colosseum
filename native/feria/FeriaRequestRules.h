@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FeriaBrowserAddress.h"
+#include <QHash>
 #include <QHostAddress>
 #include <QRegularExpression>
 #include <QSet>
@@ -55,6 +56,22 @@ inline bool valid(const QStringList &hosts)
     return true;
 }
 
+using AllowedHostRules = QHash<QString, QSet<QString>>;
+
+inline bool validAllowedHostRules(const QString &text)
+{
+    if (text.isEmpty() || text.size() > 32 * 254 - 1) return false;
+    const auto rules = text.split(' ');
+    if (rules.size() > 32) return false;
+    QSet<QString> seen;
+    for (const auto &rule : rules) {
+        if (!validHost(rule) || rule == u"localhost" || seen.contains(rule)
+            || (rule.back().isDigit() && !QHostAddress(rule).isNull())) return false;
+        seen.insert(rule);
+    }
+    return true;
+}
+
 inline QSet<QString> rules(const QStringList &extra)
 {
     // A short, inspectable set of analytics and advertising endpoints.
@@ -92,14 +109,22 @@ inline QString scriptOrigin(const QUrl &top, const QUrl &initiator)
 
 inline bool matches(const QSet<QString> &blocked, const QSet<QString> &exceptions,
                     const QUrl &top, const QUrl &request, Match *hit = nullptr,
-                    const QSet<QString> &imported = {})
+                    const QSet<QString> &imported = {}, const AllowedHostRules &allowed = {})
 {
     if ((top.scheme() != "https" && top.scheme() != "http") || top.host().isEmpty()
         || !QStringList{"https", "http", "wss", "ws"}.contains(request.scheme())) return false;
     auto domain = QString::fromLatin1(QUrl::toAce(request.host()));
     if (domain.endsWith('.')) domain.chop(1);
-    // Match a whole domain label, never a substring of a longer hostname.
-    while (!domain.isEmpty() && !blocked.contains(domain) && !imported.contains(domain)) {
+    // Skip only this imported rule. A manual, built-in or parent rule
+    // can still block the request independently.
+    QString origin;
+    while (!domain.isEmpty() && !blocked.contains(domain)) {
+        if (imported.contains(domain)) {
+            if (allowed.isEmpty()) break;
+            if (origin.isEmpty()) origin = siteOrigin(top);
+            const auto it = allowed.constFind(origin);
+            if (it == allowed.cend() || !it->contains(domain)) break;
+        }
         const auto separator = domain.indexOf('.');
         if (separator < 0) return false;
         domain.remove(0, separator + 1);
@@ -108,7 +133,7 @@ inline bool matches(const QSet<QString> &blocked, const QSet<QString> &exception
     auto first = QString::fromLatin1(QUrl::toAce(top.host()));
     if (first.endsWith('.')) first.chop(1);
     if (first == domain || first.endsWith('.' + domain)) return false;
-    const auto origin = siteOrigin(top);
+    if (origin.isEmpty()) origin = siteOrigin(top);
     if (origin.isEmpty() || exceptions.contains(origin)) return false;
     if (hit) *hit = {origin, domain};
     return true;

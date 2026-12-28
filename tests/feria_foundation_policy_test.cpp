@@ -54,6 +54,47 @@ private slots:
         QVERIFY(!FeriaRequestRules::matches({}, {}, tracker, tracker, nullptr, rules.hosts));
         QVERIFY(!FeriaRequestRules::matches({}, {}, app, QUrl("https://notads.example"), nullptr, rules.hosts));
     }
+    void importedRuleExceptions() {
+        const auto imported = FeriaHostList::parse(
+            "stats.localhost\nother.localhost\ncdn.stats.localhost\ndoubleclick.net\n").hosts;
+        QCOMPARE(imported.size(), 4);
+        const QUrl page("https://reading.example:8443/book");
+        const FeriaRequestRules::AllowedHostRules allowed{
+            {"https://reading.example:8443", {"stats.localhost", "doubleclick.net"}}};
+        const auto defaults = FeriaRequestRules::rules({});
+        const QUrl stats("https://img.stats.localhost/a");
+        FeriaRequestRules::Match hit;
+        auto blocked = [&](const QUrl &top, const QUrl &request) {
+            return FeriaRequestRules::matches(defaults, {}, top, request, &hit, imported, allowed);
+        };
+        QVERIFY(!blocked(page, stats));
+        QVERIFY(!blocked(page, QUrl("https://stats.localhost/b")));
+        QVERIFY(blocked(page, QUrl("https://other.localhost/")));
+        QVERIFY(blocked(page, QUrl("https://cdn.stats.localhost/")));
+        QCOMPARE(hit.rule, QStringLiteral("cdn.stats.localhost"));
+        QVERIFY(blocked(QUrl("https://reading.example"), stats));
+        QVERIFY(blocked(QUrl("http://reading.example:8443"), stats));
+        QVERIFY(blocked(QUrl("https://sub.reading.example:8443"), stats));
+        QVERIFY(blocked(page, QUrl("https://doubleclick.net/"))); // built-in rule wins
+        QVERIFY(FeriaRequestRules::matches({"stats.localhost"}, {}, page, stats, &hit, imported, allowed));
+        QVERIFY(FeriaRequestRules::matches({"localhost"}, {}, page, stats, &hit, imported, allowed));
+        QCOMPARE(hit.rule, QStringLiteral("localhost")); // manual parent still applies
+        QVERIFY(FeriaRequestRules::matches(defaults, {}, page, stats, &hit, imported));
+        QVERIFY(!FeriaRequestRules::matches(defaults, {"https://reading.example:8443"},
+            page, QUrl("https://other.localhost/"), &hit, imported, allowed));
+    }
+    void importedRuleLimits() {
+        using FeriaRequestRules::validAllowedHostRules;
+        QVERIFY(validAllowedHostRules("stats.localhost other.localhost"));
+        for (const auto &text : {"", "localhost", "127.0.0.1", "stats.localhost stats.localhost",
+                                 "*.localhost", "Stats.localhost", "stats.localhost ", "stats.localhost/a"})
+            QVERIFY(!validAllowedHostRules(text));
+        QStringList names;
+        for (int i = 0; i < 32; ++i) names.append(QString::number(i) + ".example");
+        QVERIFY(validAllowedHostRules(names.join(' ')));
+        names.append("extra.example");
+        QVERIFY(!validAllowedHostRules(names.join(' ')));
+    }
     void hostListOwnership() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
