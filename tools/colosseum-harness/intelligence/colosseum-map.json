@@ -15093,7 +15093,7 @@
           "provenance": [
             {
               "path": "qml/vinyl/VinylLiveSession.qml",
-              "contains": "readonly property var queue: backend.rows"
+              "contains": "backend.queueProjection"
             }
           ]
         },
