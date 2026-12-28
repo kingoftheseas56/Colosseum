@@ -37,24 +37,19 @@ class AndroidDesktopScaleTest(unittest.TestCase):
         self.assertEqual(activity.find("./intent-filter/category").get(ns + "name"), "android.intent.category.LAUNCHER")
         with tempfile.TemporaryDirectory(prefix="desktop-activity-api-") as directory:
             work = Path(directory)
-            # Unrelated service/redraw implementations have their own Task 2 tests;
-            # these declarations isolate compilation of the real Activity/API calls.
+            # Compile the shipping surface helpers with the Activity. Only the
+            # download service is unrelated to layout and its lifecycle.
             stubs = work / "ActivityDependencies.java"
             stubs.write_text('''package org.colosseum.platform;
 class DownloadService {
     static void handleIntent(android.content.Intent intent) {}
     static void permissionResult(int request, int[] result) {}
 }
-class QtSurfaceRedrawGate {
-    QtSurfaceRedrawGate(android.content.Context context) {}
-    void setBridgeHandle(long handle) {}
-    void framePresented(long token) {}
-    void dispose() {}
-}
 ''', encoding="utf-8")
             classpath = os.pathsep.join(map(str, [sdk / "platforms/android-36/android.jar", qt / "jar/Qt6Android.jar"]))
             result = subprocess.run([shutil.which("javac"), "--release", "17", "-cp", classpath,
                 "-d", directory, str(stubs), str(java / "ColosseumActivity.java"),
+                str(java / "QtLayoutSizeResync.java"), str(java / "QtSurfaceRedrawGate.java"),
                 str(java / "DesktopPresentationScale.java"), str(java / "PlayerOrientationRequest.java"),
                 str(qt / "src/android/java/src/org/qtproject/qt/android/bindings/QtActivity.java")],
                 capture_output=True, text=True)

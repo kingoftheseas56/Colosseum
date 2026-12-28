@@ -6,7 +6,7 @@ const main = fs.readFileSync(new URL('../qml/Main.qml', import.meta.url), 'utf8'
 const body = main.match(/    function handleShellBack\(keyboardBack\) \{([\s\S]*?)\n    \}/);
 assert.ok(body, 'Main shell escape dispatcher exists');
 const dispatch = new Function('win', 'worldStack', 'ShellBackPolicy', 'essentialInstallDialog',
-    'theatreRemoval', 'universeTrailer', 'keyboardBack', 'worldRepeater', 'homeUniverses', body[1]);
+    'theatreRemoval', 'universeTrailer', 'keyboardBack', 'worldRepeater', 'homeUniverses', 'songVisit', body[1]);
 let closed = 0;
 let calls = 0;
 let universeRestored = 0;
@@ -21,6 +21,7 @@ const theatreRemoval = {
     }
 };
 const universeTrailer = { active: false };
+const songVisit = { visible: false };
 const vinyl = {
     page: 'song',
     goBack() {
@@ -56,7 +57,7 @@ const win = {
 const world = { current: 'Vinyl' };
 const policy = { actionFor: () => 'world' };
 const dispatchBack = () => dispatch(win, world, policy, { visible: false }, theatreRemoval, universeTrailer,
-    true, { count: 0, itemAt: () => null }, { keyboardRouteFromTop: false, returnToKeyboardTabs: () => false });
+    true, { count: 0, itemAt: () => null }, { keyboardRouteFromTop: false, returnToKeyboardTabs: () => false }, songVisit);
 theatreRemoval.shown = true;
 universeTrailer.active = true;
 pendingContinue = true;
@@ -88,6 +89,12 @@ assert.equal(closed, 1); assert.equal(universeRestored, 1); assert.equal(calls, 
 world.current = 'Biblio';
 dispatchBack();
 assert.equal(closed, 2); assert.equal(calls, 4, 'Other worlds retain shell navigation');
+songVisit.visible = true;
+vinyl.page = 'song';
+dispatchBack();
+assert.equal(vinyl.page, 'album');
+assert.equal(closed, 2, 'A song opened over another world gets Back before its host');
+songVisit.visible = false;
 world.current = 'Vinyl'; win.vinylWorld = null;
 dispatchBack();
 assert.equal(closed, 3, 'Pending world creation remains safe');
