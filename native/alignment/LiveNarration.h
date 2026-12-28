@@ -18,9 +18,7 @@ class LiveNarration final : public QObject {
 public:
     explicit LiveNarration(QObject *parent);
     ~LiveNarration() override;
-#ifndef Q_OS_ANDROID
     void streamProgress(const QString &url);
-#endif
     bool available() const;
     bool buffering() const { return m_buffering; }
     int buffered() const { return m_ahead; }

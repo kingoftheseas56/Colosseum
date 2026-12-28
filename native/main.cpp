@@ -1604,9 +1604,7 @@ int main(int argc, char *argv[]) {
 #endif
 #ifdef COLOSSEUM_CAVAALIGN
     auto *narration = new LiveNarration(&backendServices);
-#ifndef Q_OS_ANDROID
     QObject::connect(stream, &StreamServer::audiobookProgress, narration, &LiveNarration::streamProgress);
-#endif
     engine.rootContext()->setContextProperty(QStringLiteral("ReadAlong"), narration);
 #ifdef COLOSSEUM_UNIX_READER
     engine.rootContext()->setContextProperty(QStringLiteral("BuiltinReader4"), true);

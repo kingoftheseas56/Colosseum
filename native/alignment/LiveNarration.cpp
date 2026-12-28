@@ -2,11 +2,11 @@
 #include "EpubTextIndexer.h"
 #include <onnxruntime_c_api.h>
 #include <QtConcurrent>
+#include "NarrationStream.h"
 #ifdef Q_OS_ANDROID
 #include "AndroidNarrationAudio.h"
 #else
 #include <QProcess>
-#include "NarrationStream.h"
 #endif
 #include <QMutex>
 #include <QTimer>
@@ -296,8 +296,10 @@ void finish(QProcess &ff, const std::function<bool(qint64)> &expired) {
 }
 #endif
 // How long a recording runs, in ms, as its header says: nothing is decoded. -1: it doesn't say.
-qint64 lengthOf([[maybe_unused]] const QString &audio, [[maybe_unused]] const std::function<bool(qint64)> &expired) {
-#ifndef Q_OS_ANDROID
+qint64 lengthOf(const QString &audio, const std::function<bool(qint64)> &expired) {
+#ifdef Q_OS_ANDROID
+    return alignment::narrationLength(audio,expired);
+#else
     QProcess ff;
     ff.start(decoder(),{"-hide_banner","-nostdin","-i",audio});   // exits with an error: there is no output
     finish(ff,expired);
@@ -384,8 +386,8 @@ struct Worker {
     std::atomic_bool cancelled{false};
     bool jump=false;                     // pairing in the middle: found by estimate, so its times aren't kept
     int anchor=0;                        // the window that one jump into the file lands on
-#ifndef Q_OS_ANDROID
     alignment::StreamProgress progress;
+#ifndef Q_OS_ANDROID
     std::unique_ptr<alignment::NarrationStream> stream;
 #endif
     // Published once, after the worker has validated the saved word index.
@@ -459,8 +461,14 @@ struct Worker {
                 }
                 if (stale()) return {};
 #ifdef Q_OS_ANDROID
-                QByteArray pcm=alignment::decodeNarration(audio,origin,start+hop+2000-origin,stale);
+                // Extractor seeks carry presentation timestamps. There is no
+                // sequential FFmpeg clock to advance over cached passages.
+                const bool remote=streamed(audio);
+                result.waiting=remote;
+                QByteArray pcm=alignment::decodeNarration(audio,origin,start+hop+2000-origin,stale,
+                    [&](qint64 elapsed) { return stale() || (remote ? progress.stalled(elapsed) : elapsed>20000); });
                 if (stale()) return {};
+                result.waiting=false;
 #else
                 QByteArray pcm;
                 if (streamed(audio)) {
@@ -646,7 +654,6 @@ struct LiveNarration::Race {
     QList<std::shared_ptr<Runner>> runners;
 };
 LiveNarration::LiveNarration(QObject *parent):QObject(parent) { m_pool.setMaxThreadCount(1); m_racers.setMaxThreadCount(3); }
-#ifndef Q_OS_ANDROID
 void LiveNarration::streamProgress(const QString &url) {
     const auto notify=[&](const std::shared_ptr<State> &s) {
         if (s && s->worker->audio==url) s->worker->progress.received();
@@ -656,7 +663,6 @@ void LiveNarration::streamProgress(const QString &url) {
     if (m_race)
         for (const auto &runner : std::as_const(m_race->runners)) notify(runner->state);
 }
-#endif
 LiveNarration::~LiveNarration() {
     if (m_state) m_state->cancel();
     stopPairing();
@@ -756,9 +762,7 @@ void LiveNarration::listen(const std::shared_ptr<Race> &race,const std::shared_p
             try {
                 start=middleOf(worker->heard->length(worker->audio,[&](qint64 elapsed) {
                     if (worker->cancelled.load()) return true;
-#ifndef Q_OS_ANDROID
                     if (streamed(worker->audio)) return worker->progress.stalled(elapsed);
-#endif
                     return elapsed>20000;
                 }),many);
                 worker->anchor=start;

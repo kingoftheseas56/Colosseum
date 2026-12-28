@@ -5033,6 +5033,12 @@ foreach(_qt_target Qt6::Core Qt6::Network Qt6::Gui)
                 "${CMAKE_CURRENT_BINARY_DIR}/..")
 endforeach()
 
+add_executable(tst_narration_ranges auto/player/tst_narration_ranges.cpp)
+target_include_directories(tst_narration_ranges PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(tst_narration_ranges PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
+add_test(NAME colosseum.readalong.ranges COMMAND tst_narration_ranges)
+set_tests_properties(colosseum.readalong.ranges PROPERTIES LABELS "unit;player" TIMEOUT 20)
+
 # Stream runtime lifecycle contract: missing or wedged packaged runtimes are
 # actionable installation failures, and a lost listener restarts pending work.
 # The fake child is local and deterministic; no torrent network is involved.

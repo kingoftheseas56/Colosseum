@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NarrationRanges.h"
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QFile>
@@ -10,6 +11,7 @@
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaExtractor.h>
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -18,20 +20,20 @@ namespace alignment {
 // Some M4Bs have a two-byte AAC-LC AudioSpecificConfig with dependsOnCoreCoder
 // set, but no space for the required coreCoderDelay. Android rejects the track.
 // Only when extraction fails, inspect the audio sample description, never mdat.
-inline qint64 shortAacConfig(QFile &file) {
+template<class Read>
+inline qint64 shortAacConfig(qint64 length, Read read) {
     int budget=4096;
     auto find=[&](auto &self,qint64 pos,qint64 end,int depth)->qint64 {
         static constexpr const char *path[]={"moov","trak","mdia","minf","stbl","stsd","mp4a","esds"};
         while (end-pos>=8 && --budget>0) {
-            if (!file.seek(pos)) return -1;
-            const auto head=file.read(8);
+            const auto head=read(pos,8);
             if (head.size()!=8) return -1;
             const qint64 size=qFromBigEndian<quint32>(head.constData());
             if (size<8 || size>end-pos) return -1;
             if (!std::memcmp(head.constData()+4,path[depth],4)) {
                 if (depth==7) {
                     if (size>512) return -1;
-                    const auto data=file.read(size-8);
+                    const auto data=read(pos+8,size-8);
                     // DecoderSpecificInfo, length 2 (padded or short), AAC-LC,
                     // 44.1 kHz stereo. Change just that impossible flag on read.
                     for (const auto &tag:{QByteArray::fromHex("05808080021212"),QByteArray::fromHex("05021212")}) {
@@ -48,46 +50,95 @@ inline qint64 shortAacConfig(QFile &file) {
         }
         return -1;
     };
-    return find(find,0,file.size(),0);
+    return find(find,0,length,0);
+}
+
+// Keep the source and its callback state alive until the extractor has closed.
+class NarrationInput {
+    QFile file;
+    std::unique_ptr<NarrationRanges> ranges;
+    std::atomic_bool readFailed{false};
+    qint64 length=0, fix=-1;
+    std::unique_ptr<AMediaDataSource,decltype(&AMediaDataSource_delete)> custom{nullptr,AMediaDataSource_delete};
+    ssize_t readAt(off64_t at,void *data,size_t size) {
+        if (!size) return 0;
+        if (at<0) return -1;
+        // The MP4 sniffer reads past the final moov atom.
+        if (at>=length) return 0;
+        const auto n=ranges ? ranges->readAt(at,data,qint64(size)) : pread64(file.handle(),data,size,at);
+        // Extractors can translate a failed read into end-of-stream. Never
+        // cache an alignment for a window whose audio we did not receive.
+        if (n<=0) readFailed=true;
+        if (at<=fix && fix-at<n) static_cast<unsigned char *>(data)[fix-at]=0x10;
+        return n>0 ? n : -1;
+    }
+    bool openCustom() {
+        source.reset(AMediaExtractor_new());
+        custom.reset(AMediaDataSource_new());
+        if (!custom || !source) return false;
+        AMediaDataSource_setUserdata(custom.get(),this);
+        AMediaDataSource_setGetSize(custom.get(),[](void *ctx)->ssize_t {return static_cast<NarrationInput *>(ctx)->length;});
+        AMediaDataSource_setClose(custom.get(),[](void *){});
+        AMediaDataSource_setReadAt(custom.get(),[](void *ctx,off64_t at,void *data,size_t size)->ssize_t {
+            return static_cast<NarrationInput *>(ctx)->readAt(at,data,size);
+        });
+        return AMediaExtractor_setDataSourceCustom(source.get(),custom.get())==AMEDIA_OK
+            && AMediaExtractor_getTrackCount(source.get());
+    }
+public:
+    bool failed() const { return readFailed.load(); }
+    std::unique_ptr<AMediaExtractor,decltype(&AMediaExtractor_delete)> source{nullptr,AMediaExtractor_delete};
+    NarrationInput(const QString &path,const NarrationRanges::Expired &expired) : file(path) {
+        const auto error=QStringLiteral("Couldn’t open this recording on Android.");
+        if (path.startsWith(QStringLiteral("http://127.0.0.1:"))) {
+            ranges=std::make_unique<NarrationRanges>(path,expired);
+            length=ranges->size();
+            if (openCustom()) return;
+        } else {
+            if (!file.open(QFile::ReadOnly)) throw error;
+            length=file.size();
+            source.reset(AMediaExtractor_new());
+            if (source && AMediaExtractor_setDataSourceFd(source.get(),file.handle(),0,length)==AMEDIA_OK
+                && AMediaExtractor_getTrackCount(source.get())) return;
+        }
+        source.reset();
+        fix=shortAacConfig(length,[this](qint64 at,qint64 n) {
+            QByteArray bytes(n,Qt::Uninitialized);
+            for (qint64 used=0;used<n;) {
+                const auto count=readAt(at+used,bytes.data()+used,n-used);
+                if (count<=0) return QByteArray();
+                used+=count;
+            }
+            return bytes;
+        });
+        if (failed() || fix<0 || !openCustom()) throw error;
+    }
+};
+
+using Format=std::unique_ptr<AMediaFormat,decltype(&AMediaFormat_delete)>;
+inline qint64 narrationLength(const QString &path,const NarrationRanges::Expired &expired) {
+    NarrationInput input(path,expired);
+    for (size_t i=0;i<AMediaExtractor_getTrackCount(input.source.get());++i) {
+        Format track(AMediaExtractor_getTrackFormat(input.source.get(),i),AMediaFormat_delete);
+        const char *mime=nullptr;
+        int64_t duration=0;
+        if (track && AMediaFormat_getString(track.get(),AMEDIAFORMAT_KEY_MIME,&mime)
+            && !std::strncmp(mime,"audio/",6)
+            && AMediaFormat_getInt64(track.get(),AMEDIAFORMAT_KEY_DURATION,&duration) && duration>0 && !input.failed())
+            return duration/1000;
+    }
+    return -1;
 }
 
 // Decode independently of the audible player. Seeking the extractor must never
 // move the user's playhead. Use presentation timestamps to discard seek preroll.
 inline QByteArray decodeNarration(const QString &path, int originMs, int durationMs,
-                                  const std::function<bool()> &cancelled) {
+                                  const std::function<bool()> &cancelled,
+                                  const NarrationRanges::Expired &expired) {
     const auto error=QStringLiteral("Couldn’t decode this recording on Android.");
-    QFile file(path);
-    if (!file.open(QFile::ReadOnly)) throw error;
-    using Extractor=std::unique_ptr<AMediaExtractor,decltype(&AMediaExtractor_delete)>;
-    using Format=std::unique_ptr<AMediaFormat,decltype(&AMediaFormat_delete)>;
+    NarrationInput inputFile(path,expired);
+    const auto &source=inputFile.source;
     using Codec=std::unique_ptr<AMediaCodec,decltype(&AMediaCodec_delete)>;
-    struct Input { int fd; qint64 length,fix; } inputFile{file.handle(),file.size(),-1};
-    std::unique_ptr<AMediaDataSource,decltype(&AMediaDataSource_delete)> custom(nullptr,AMediaDataSource_delete);
-    Extractor source(AMediaExtractor_new(),AMediaExtractor_delete);
-    if (!source) throw error;
-    if (AMediaExtractor_setDataSourceFd(source.get(),file.handle(),0,file.size())!=AMEDIA_OK
-        || !AMediaExtractor_getTrackCount(source.get())) {
-        inputFile.fix=shortAacConfig(file);
-        if (inputFile.fix<0) throw error;
-        source.reset(AMediaExtractor_new());
-        custom.reset(AMediaDataSource_new());
-        if (!custom || !source) throw error;
-        AMediaDataSource_setUserdata(custom.get(),&inputFile);
-        AMediaDataSource_setGetSize(custom.get(),[](void *ctx)->ssize_t {return static_cast<Input *>(ctx)->length;});
-        AMediaDataSource_setClose(custom.get(),[](void *){});
-        AMediaDataSource_setReadAt(custom.get(),[](void *ctx,off64_t at,void *data,size_t size)->ssize_t {
-            auto &src=*static_cast<Input *>(ctx);
-            if (!size) return 0;
-            if (at<0) return -1;
-            // The Android MP4 sniffer reads past the final moov atom. Report
-            // an empty read there, reserving negative results for I/O errors.
-            if (at>=src.length) return 0;
-            const auto n=pread64(src.fd,data,size,at);
-            if (at<=src.fix && src.fix-at<n) static_cast<unsigned char *>(data)[src.fix-at]=0x10;
-            return n>0 ? n : -1;
-        });
-        if (AMediaExtractor_setDataSourceCustom(source.get(),custom.get())!=AMEDIA_OK) throw error;
-    }
     Codec codec(nullptr,AMediaCodec_delete);
     for (size_t i=0;i<AMediaExtractor_getTrackCount(source.get());++i) {
         Format track(AMediaExtractor_getTrackFormat(source.get(),i),AMediaFormat_delete);
@@ -113,7 +164,7 @@ inline QByteArray decodeNarration(const QString &path, int originMs, int duratio
     float sum=0;
     while (used<limit) {
         if (cancelled()) return {};
-        if (clock.elapsed()>20000) throw error;
+        if (expired(clock.elapsed())) throw error;
         if (!eos) {
             const auto slot=AMediaCodec_dequeueInputBuffer(codec.get(),1000);
             if (slot>=0) {
@@ -168,6 +219,7 @@ inline QByteArray decodeNarration(const QString &path, int originMs, int duratio
         }
         if (info.flags&AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) break;
     }
+    if (inputFile.failed()) throw error;
     pcm.resize(used*int(sizeof(float)));
     return pcm;
 }

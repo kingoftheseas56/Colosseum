@@ -28,4 +28,4 @@ add_executable(android_readalong_probe EXCLUDE_FROM_ALL
     ../tests/android/readalong_probe.cpp alignment/LiveNarration.h
     alignment/EpubTextIndexer.cpp third_party/miniz/miniz.c)
 target_include_directories(android_readalong_probe PRIVATE . "${_pack}/headers")
-target_link_libraries(android_readalong_probe PRIVATE Qt6::Core Qt6::Concurrent mediandk "${_ort}")
+target_link_libraries(android_readalong_probe PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network mediandk "${_ort}")
