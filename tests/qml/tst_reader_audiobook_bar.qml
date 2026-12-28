@@ -69,6 +69,9 @@ TestCase {
         id: sessionComponent
         QtObject {
             property bool ready: true
+            property bool fileReady: true
+            property bool waiting: false
+            property string loadError: ""
             property string activePairKey: "test-recording"
             property var book: ({ title: "The Way of Kings" })
             property var chapterModel: [{label:"One"}, {label:"Unity"}, {label:"Three"}]
@@ -101,7 +104,7 @@ TestCase {
             function togglePlay() { paused = !paused }
             function skipBook(s) { log("skip", s) }
             function backToPrevious() {}
-            function openFor() { log("open") }
+            function openFor(key) { log("open"); activePairKey = key; ready = true }
             function names() { return calls.map(function(c) { return c[0] }) }
         }
     }
@@ -157,6 +160,27 @@ TestCase {
     }
     function cleanup() { if (shell) shell.destroy(); if (stub) stub.destroy(); shell = null; chrome = null; stub = null; wait(0) }
     function named(n) { return findChild(shell, n) }
+    function test_rememberedStreamWaitsForReadAlong() {
+        stub.ready = false
+        stub.activePairKey = ""
+        shell.audiobookDownloads = Object.assign({}, tc.audiobooks, {isDownloaded: () => false})
+        shell.audiobookStreams = savedStreams
+        shell.bookPath = "one.epub"
+        wait(80)
+        verify(shell.audioAttached && shell.canReadAndListen, "the paired recording remains selectable")
+        compare(stub.names(), [], "ordinary reading must not reopen the torrent")
+        shell.openBook("one.epub", "test-recording")
+        tryCompare(stub, "ready", true)
+        compare(stub.names(), ["open"])
+        verify(shell.audioSessionLive)
+    }
+    QtObject {
+        id: savedStreams
+        signal changed()
+        function has(key) { return key === "test-recording" }
+        function recordingsForWork() { return [] }
+        function entry() { return {} }
+    }
     // Reading and Read Along are two windows of one book, and each asks for the other.
     function test_switchesWindow() {
         const asked = []
@@ -291,6 +315,22 @@ TestCase {
         tryVerify(function() { return button.visible && button.enabled })
         mouseClick(button, button.width / 2, button.height / 2)
         compare(fullscreenSpy.count, 1)
+    }
+    function test_readAlongShowsStreamStatusOverTheOpenBook() {
+        shell.openBook("legacy.epub", "test-recording")
+        shell.syncFile = "speech.m4b"
+        const buffer = named("narrationBuffer")
+        tryVerify(() => !buffer.visible)
+        stub.waiting = true
+        compare(chrome.narrationStatus, "Buffering audio…")
+        verify(chrome.awake && chrome.revealState.pinned)
+        verify(!buffer.visible, "prose remains visible while audio buffers")
+        stub.waiting = false
+        compare(chrome.narrationStatus, "")
+        stub.loadError = "Lost the stream"
+        verify(buffer.visible)
+        compare(buffer.error, "Lost the stream")
+        compare(named("skipNarrationBuffer").text, "Go back")
     }
     // An open pop-up keeps the bar it belongs to on screen past the idle timeout.
     function test_readAlongPopupPinsBar() {

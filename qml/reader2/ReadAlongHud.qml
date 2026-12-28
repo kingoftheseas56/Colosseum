@@ -29,7 +29,7 @@ Item {
     property bool toolsOpen: false
     onVisibleChanged: if (!visible) { scrubbing = false; toolsOpen = false }
     onNarrowChanged: toolsOpen = false
-    readonly property bool showingNotice: !!host.seekNotice && !scrubbing && !toolsOpen
+    readonly property bool showingNotice: !!(host.seekNotice || host.narrationStatus) && !scrubbing && !toolsOpen
     implicitHeight: singleRow ? 54 : 54 + (scrubbing ? 40 : toolsOpen ? 48 : showingNotice ? 30 : 0)
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -41,7 +41,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         color: hud.ink
-        text: hud.host.seekNotice
+        text: hud.host.seekNotice || hud.host.narrationStatus
     }
     opacity: host.awake ? 1 : 0
     enabled: opacity > 0

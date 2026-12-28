@@ -223,6 +223,15 @@ FocusScope {
     }
     property string syncSpine: ""
     readonly property bool readAlongAvailable: syncRecording !== "" && typeof ReadAlong !== "undefined"
+    readonly property string narrationStatus: {
+        if (!readAlongAvailable || !bookReady || audioSession?.completed || syncBuffer.error) return ""
+        if (!audioSessionLive || audioSession.connecting) return qsTr("Connecting to the audiobook…")
+        if (audioSession.fileReady === false || audioSession.waiting) return qsTr("Buffering audio…")
+        if (!syncFile || ReadAlong.buffering) return ReadAlong.scanned
+            ? qsTr("Matching narration · %1 seconds checked").arg(ReadAlong.scanned)
+            : qsTr("Matching the narration to the page…")
+        return ""
+    }
     readonly property bool canStartSync: readAlongAvailable && bookReady && audioSessionLive
         && audioRecordingKey === syncRecording && audioSession.syncPositionReady && !personalStateSealed
     onCanStartSyncChanged: if (canStartSync) Qt.callLater(startSync)
@@ -273,13 +282,13 @@ FocusScope {
         id: syncBuffer
         anchors.fill: parent
         z: 2000
-        visible: shell.readAlongAvailable && !shell.openErrorShown && !pluto.item?.pages.length
+        visible: shell.readAlongAvailable && !shell.openErrorShown && (!pluto.item?.pages.length || !!error)
         title: shell.bookTitle || shell.bookMeta?.title || ""
         author: shell.bookAuthor || shell.bookMeta?.author || ""
         cover: shell.bookMeta?.cover || shell.audioCover
         scanned: shell.readAlongAvailable ? ReadAlong.scanned : 0
         buffered: shell.readAlongAvailable ? ReadAlong.buffered : 0
-        error: shell.readAlongAvailable ? ReadAlong.error || shell.audioSession?.loadError || "" : ""
+        error: shell.readAlongAvailable ? ReadAlong.error || (shell.audioSessionLive && shell.audioSession.loadError) || "" : ""
         onCancel: shell.goBack()
     }
     // Controller follow state mirror ("following"|"detached"); updated by followStateChanged.
@@ -315,6 +324,7 @@ FocusScope {
     // The bar talks directly to the session, unlike the old HUD's load-on-play signal.
     // Prepare this recording paused so it cannot control a different book's live session.
     onAudioAttachedChanged: prepareAudioTimer.restart()
+    onReadAlongAvailableChanged: if (readAlongAvailable) prepareAudioTimer.restart()
     onAudioRecordingKeyChanged: {
         if (syncFile && audioRecordingKey !== syncRecording)
             failReadAlong(qsTr("The selected narration is no longer available."))
@@ -324,7 +334,14 @@ FocusScope {
     Timer {
         id: prepareAudioTimer
         interval: 0
-        onTriggered: if (shell.audioAttached && !shell.audioSessionLive) shell.ensureAudioLoaded(true)
+        onTriggered: {
+            if (!shell.audioAttached || shell.audioSessionLive) return
+            // A remembered stream keeps Listen available in the ordinary
+            // reader. Only an explicit Read Along session should connect it.
+            if (!shell.readAlongAvailable && !shell.audiobookDownloads?.isDownloaded(shell.audioRecordingKey)) return
+            if (!shell.ensureAudioLoaded(true) && shell.readAlongAvailable)
+                shell.failReadAlong(qsTr("Couldn’t open the selected narration. Choose another audiobook."))
+        }
     }
 
     // The downloaded-audiobook index entry (title/author/fileCount) for the card BEFORE
@@ -372,7 +389,7 @@ FocusScope {
         if (!shell.audioSession || shell.audioRecordingKey === "") return false
         if (!audioPlayable(shell.audioRecordingKey)) return false
         shell.audioSession.openFor(shell.audioRecordingKey, shell.audioSessionBook(), startPaused === true)
-        return !!shell.audioSession.ready
+        return shell.audioSessionLive
     }
 
     // ---- read-along wiring (Task 6) — all gated on readAlongAvailable (dormant = untouched) ----
@@ -1000,6 +1017,7 @@ FocusScope {
         audioSession: shell.audioSession
         audioAttached: shell.audioAttached
         audioTitle: shell.audioTitle
+        narrationStatus: shell.narrationStatus
         readAlongAvailable: shell.readAlongAvailable
         narrationPage: L.readAlongFrom(shell.appearance)
         onReadAlongOptionPicked: (key, value) => shell.applyReadAlongPatch(key, value)

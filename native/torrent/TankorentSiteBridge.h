@@ -12,6 +12,7 @@
 
 class QJSEngine;
 class QNetworkAccessManager;
+class TankorentSiteSync;
 
 // Lets screens run an installed Tankorent site file: a search, or the resolve
 // stage for one picked result. Exposed to QML as TankorentSites. Everything
@@ -27,7 +28,8 @@ class TankorentSiteBridge : public QObject
     Q_OBJECT
 
 public:
-    TankorentSiteBridge(QNetworkAccessManager *nam, QString sitesDir, QObject *parent = nullptr);
+    TankorentSiteBridge(QNetworkAccessManager *nam, QString sitesDir, QObject *parent = nullptr,
+                        TankorentSiteSync *sync = nullptr);
 
     Q_INVOKABLE bool available(const QString &siteId) const;
     Q_INVOKABLE int search(const QString &siteId, const QString &query, const QString &world,
@@ -43,11 +45,13 @@ private:
     };
 
     std::optional<TankorentSite> site(const QString &siteId) const;
+    void startSearch(int request, const QString &siteId, const QString &query, const QString &world);
     int start(QObject *worker, const QJSValue &done);
     void finish(int request, const QVariant &value, const QString &error);
     int failNow(const QJSValue &done, const QVariant &empty, const QString &error);
 
     QPointer<QNetworkAccessManager> m_nam;
+    QPointer<TankorentSiteSync> m_sync;
     QString m_dir;
     int m_next = 0;
     QHash<int, Pending> m_pending;

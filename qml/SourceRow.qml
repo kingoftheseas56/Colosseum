@@ -26,6 +26,8 @@ Item {
     property bool singleAction: false
     property var metaDetails: []
     property bool activationEnabled: true
+    // Some lists reserve a separate action (such as Download) for the icon.
+    property var rowAction: null
     property string primaryObjectName: "sourcePlay" + suffix
     property string primaryIcon: choosingDownload ? "arrowDown" : "play"
     property string primaryLabel: choosingDownload ? qsTr("Choose source") : qsTr("Play")
@@ -184,7 +186,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         enabled: !row.headings && row.activationEnabled
-        onClicked: row.activated()
+        onClicked: row.rowAction ? row.rowAction() : row.activated()
     }
 
     Row {

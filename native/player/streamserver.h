@@ -103,7 +103,7 @@ public:
     // arriving behind whatever is playing. One file at a time: preparing another lets the last one go.
     virtual void prepareFile(const QString &token, const QString &infoHash, int fileIdx);
     virtual void cancelRequest(const QString &token);
-    void queueFiles(const QString &infoHash, const QList<int> &files);   // what plays next in this torrent
+    void queueFiles(const QString &infoHash, const QList<int> &files, bool audiobook = false);
 #endif
 
     // Bring the engine up BEFORE anything is played. It used to spawn lazily on the first play(), so
@@ -145,6 +145,7 @@ Q_SIGNALS:
     void torrentRequestError(const QString &token, const QString &message);
     // keys: peers, unchoked, downloaded, downloadSpeed, streamProgress, streamLen
     void streamStats(const QString &infoHash, int fileIdx, const QVariantMap &stats);
+    void audiobookProgress(const QString &url);
 
 private:
 #if defined(Q_OS_ANDROID) || defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)

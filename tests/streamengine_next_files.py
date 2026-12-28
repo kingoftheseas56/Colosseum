@@ -38,6 +38,7 @@ class Seeder:
 
     def __init__(self, info, whole):
         self.info, self.whole, self.sent, self.free = info, whole, 0, 0.0
+        self.cancelled = threading.Event()
         self.hash = hashlib.sha1(info).digest()
         self.lock = threading.Lock()
         self.tcp = socket.create_server(("127.0.0.1", 0))
@@ -97,6 +98,8 @@ class Seeder:
                     k = int(m.split(b"5:piecei", 1)[1].split(b"e", 1)[0])
                     message(20, bytes([theirs]) + benc({b"msg_type": 1, b"piece": k, b"total_size": len(self.info)})
                             + self.info[k * 16384:(k + 1) * 16384])
+                elif m[0] == 8:
+                    self.cancelled.set()
                 elif m[0] == 6:
                     i, at, length = struct.unpack("!III", m[1:13])
                     with self.lock:            # share one slow line

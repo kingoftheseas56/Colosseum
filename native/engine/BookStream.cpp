@@ -75,12 +75,13 @@ QString BookStream::nameOf(const QString &edition, const QString &title)
         QCryptographicHash::hash(title.toLower().remove(noise).toUtf8(), QCryptographicHash::Sha1).toHex().left(8));
 }
 
-QString BookStream::localBook(const QString &edition, const QString &title) const
+QString BookStream::localBook(const QString &edition, const QString &title, bool epubOnly) const
 {
     const auto name = nameOf(edition.toLower(), title);
     if (name.isEmpty()) return {};
     for (const auto &file : QDir(m_root).entryInfoList({name + QStringLiteral(".*")}, QDir::Files))
-        if (BookFormat::supported(file.suffix())) return file.absoluteFilePath();
+        if (epubOnly ? file.suffix() == QStringLiteral("epub") : BookFormat::supported(file.suffix()))
+            return file.absoluteFilePath();
     return {};
 }
 
@@ -91,16 +92,19 @@ bool BookStream::owns(const QString &edition, const QString &path) const
         && QDir::cleanPath(file.absolutePath()) == QDir::cleanPath(QFileInfo(m_root).absoluteFilePath());
 }
 
-void BookStream::open(const QString &edition, const QString &format, const QString &title, const QString &author)
+void BookStream::open(const QString &edition, const QString &format, const QString &title, const QString &author,
+                      const QStringList &trackers, bool epubOnly)
 {
     const auto id = edition.trimmed().toLower();
-    if (id == m_edition && title == m_title && m_racers.isEmpty()) return;
+    if (id == m_edition && title == m_title && epubOnly == m_epubOnly && m_racers.isEmpty()) return;
     stop();
     m_edition = id;
-    const auto here = localBook(id, title);
+    m_epubOnly = epubOnly;
+    const auto here = localBook(id, title, epubOnly);
     if (!here.isEmpty()) {
-        QFile file(here);      // dated by its last reading
-        if (file.open(QIODevice::ReadWrite)) file.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+        // Read Along identifies saved timings by content and modification time.
+        QFile file(here);
+        if (file.open(QIODevice::ReadWrite)) file.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileAccessTime);
         QMetaObject::invokeMethod(this, [this, here, run = m_run] {
             if (run != m_run) return;
             const auto done = std::exchange(m_edition, {});
@@ -110,6 +114,7 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
         return;
     }
     m_format = format.trimmed().toLower();
+    m_trackers = trackers;
     m_title = title;
     m_author = author;
     m_patience.start(torrent() ? kTorrentPatienceMs : kPatienceMs);
@@ -122,22 +127,44 @@ void BookStream::open(const QString &edition, const QString &format, const QStri
     QMetaObject::invokeMethod(this, [this, run = m_run] { if (run == m_run) askPages(); }, Qt::QueuedConnection);
 }
 
-void BookStream::race(const QVariantList &copies, const QString &title, const QString &author)
+void BookStream::race(const QVariantList &copies, const QString &title, const QString &author, bool epubOnly,
+                      bool awaitingCopies)
 {
     if (copies.isEmpty()) return;
     const auto field = [](const QVariant &copy, const char *name) { return copy.toMap().value(QLatin1String(name)).toString(); };
     for (const auto &copy : copies)
-        if (copies.size() == 1 || !localBook(field(copy, "id"), title).isEmpty()) {
-            open(field(copy, "id"), field(copy, "format"), title, author);
+        if ((!awaitingCopies && copies.size() == 1) || !localBook(field(copy, "id"), title, epubOnly).isEmpty()) {
+            open(field(copy, "id"), field(copy, "format"), title, author,
+                 copy.toMap().value("trackers").toStringList(), epubOnly);
             return;
         }
     stop();
     m_edition = field(copies.first(), "id").trimmed().toLower();
     m_title = title;
-    for (const auto &entry : copies) {
+    m_author = author;
+    m_epubOnly = epubOnly;
+    m_awaitingCopies = awaitingCopies;
+    m_judge.start();
+    addCopies(copies);
+}
+
+void BookStream::finishLookup(const QString &edition, const QVariantList &copies)
+{
+    if (!m_awaitingCopies || m_edition != edition.toLower()) return;
+    m_awaitingCopies = false;
+    m_patience.stop();
+    if (copies.isEmpty() && m_racers.isEmpty()) { fail(std::exchange(m_lastFailure, {})); return; }
+    addCopies(copies);
+}
+
+void BookStream::addCopies(const QVariantList &copies)
+{
+    QList<BookStream *> added;
+    for (int i = 0; i < copies.size(); ++i) {
         auto *copy = new BookStream(m_stream, m_net, m_root, this);
         copy->m_atOnce = 1;
         m_racers.append(copy);
+        added.append(copy);
         connect(copy, &BookStream::progress, this, [this](const QString &, double got, double total) {
             if (total <= 0 || got / total <= m_ahead) return;
             m_ahead = got / total;
@@ -150,12 +177,17 @@ void BookStream::race(const QVariantList &copies, const QString &title, const QS
         });
         connect(copy, &BookStream::failed, this, [this, copy](const QString &, const QString &reason) {
             drop(copy);
-            if (m_racers.isEmpty()) fail(reason);
+            if (!m_racers.isEmpty()) return;
+            if (!m_awaitingCopies) { fail(reason); return; }
+            m_lastFailure = reason;
+            m_patience.start(kPatienceMs);
         });
     }
-    m_judge.start();
-    const auto racers = m_racers;
-    for (int i = 0; i < racers.size(); ++i) racers[i]->open(field(copies[i], "id"), field(copies[i], "format"), title, author);
+    for (int i = 0; i < added.size(); ++i) {
+        const auto row = copies[i].toMap();
+        added[i]->open(row.value("id").toString(), row.value("format").toString(), m_title, m_author,
+                       row.value("trackers").toStringList(), m_epubOnly);
+    }
 }
 
 double BookStream::secondsLeft() const
@@ -220,6 +252,8 @@ void BookStream::stop()
     m_told.invalidate();
     m_since.invalidate();
     m_judge.stop();
+    m_awaitingCopies = false;
+    m_lastFailure.clear();
     m_ahead = 0;
     while (!m_racers.isEmpty()) drop(m_racers.first());
 }
@@ -249,8 +283,9 @@ void BookStream::missed(QNetworkReply *reply, const QString &reason, bool again)
 void BookStream::ask()
 {
     static quint64 asked = 0;                    // several streams share the engine
+    if (!m_token.isEmpty()) m_stream->cancelRequest(std::exchange(m_token, {}));
     m_token = QStringLiteral("book-%1").arg(++asked);
-    m_stream->requestMagnetManifest(m_token, m_edition, BookTorrentMagnet::buildMagnet(m_edition));
+    m_stream->requestMagnetManifest(m_token, m_edition, BookTorrentMagnet::buildMagnet(m_edition, m_trackers));
 }
 
 void BookStream::choose(const QVariantList &manifest)
@@ -259,10 +294,15 @@ void BookStream::choose(const QVariantList &manifest)
     QList<ManifestFile> files;
     for (int i = 0; i < manifest.size(); ++i) {
         const auto row = manifest[i].toMap();
-        files.append({i, row.value(QStringLiteral("path")).toString(), row.value(QStringLiteral("length")).toLongLong()});
+        const auto name = row.value(QStringLiteral("path")).toString();
+        if (m_epubOnly && !name.endsWith(QStringLiteral(".epub"), Qt::CaseInsensitive)) continue;
+        files.append({i, name, row.value(QStringLiteral("length")).toLongLong()});
     }
     const auto picked = BookTorrentFilePicker::pick(m_title, m_author, files);
-    if (picked.idx < 0) { fail(tr("This source has no book the reader can open.")); return; }
+    if (picked.idx < 0) {
+        fail(m_epubOnly ? tr("This source has no EPUB for Read Along.") : tr("This source has no book the reader can open."));
+        return;
+    }
     m_index = picked.idx;
     m_format = picked.ext;
     m_patience.start();      // the torrent answered: the book itself gets a wait of its own
@@ -274,6 +314,10 @@ void BookStream::choose(const QVariantList &manifest)
 // them failed they are asked again.
 void BookStream::askPages()
 {
+    if (m_epubOnly && m_format != QStringLiteral("epub")) {
+        fail(tr("Read Along needs an EPUB. Pick another edition."));
+        return;
+    }
     const auto pages = BookDownloader::source().pages ? BookDownloader::source().pages(m_edition) : QList<QUrl>();
     m_again = false;
     ++m_round;
@@ -384,7 +428,10 @@ void BookStream::prune() const
 {
     int books = 0;
     qint64 bytes = 0;
-    for (const auto &file : QDir(m_root).entryInfoList(QDir::Files, QDir::Time)) {
+    auto entries = QDir(m_root).entryInfoList(QDir::Files, QDir::Unsorted);
+    const auto recent = [](const QFileInfo &f) { return qMax(f.lastRead(), f.lastModified()); };
+    std::sort(entries.begin(), entries.end(), [&](const auto &a, const auto &b) { return recent(a) > recent(b); });
+    for (const auto &file : std::as_const(entries)) {
         bytes += file.size();
         // The newest always stays. One that is being read can't be removed, and goes another time.
         if (books++ && (books > kKeptBooks || bytes > kKeptBytes)) QFile::remove(file.absoluteFilePath());

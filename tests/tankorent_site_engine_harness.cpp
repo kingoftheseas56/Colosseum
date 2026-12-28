@@ -23,11 +23,14 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <cstring>
 #include <iostream>
+#include <utility>
 
 namespace {
 int failures = 0;
@@ -38,6 +41,51 @@ void check(bool ok, const char *label)
     if (!ok)
         ++failures;
 }
+
+// Deliver the installed sites and subsequent searches on different event-loop turns.
+class SiteReply final : public QNetworkReply {
+public:
+    SiteReply(const QNetworkRequest &request, QByteArray body, QObject *parent)
+        : QNetworkReply(parent), bytes(std::move(body)) {
+        setRequest(request);
+        setUrl(request.url());
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+        open(ReadOnly | Unbuffered);
+        QTimer::singleShot(0, this, [this] {
+            if (isFinished()) return;
+            setFinished(true);
+            emit readyRead();
+            emit finished();
+        });
+    }
+    void abort() override {
+        if (isFinished()) return;
+        setError(OperationCanceledError, "cancelled");
+        setFinished(true);
+        emit finished();
+    }
+    qint64 bytesAvailable() const override { return bytes.size() + QNetworkReply::bytesAvailable(); }
+    qint64 readData(char *out, qint64 limit) override {
+        if (bytes.isEmpty()) return -1;
+        const auto n = qMin<qint64>(limit, bytes.size());
+        std::memcpy(out, bytes.constData(), n);
+        bytes.remove(0, n);
+        return n;
+    }
+private:
+    QByteArray bytes;
+};
+
+class SiteNetwork final : public QNetworkAccessManager {
+public:
+    QByteArray sites;
+    int searches = 0;
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *) override {
+        if (request.url().path() == "/v1/sites") return new SiteReply(request, sites, this);
+        ++searches;
+        return new SiteReply(request, "[]", this);
+    }
+};
 
 const char *kPirateBay = R"({
   "format": 1, "id": "piratebay", "name": "PirateBay", "version": "t",
@@ -351,6 +399,32 @@ void deterministic()
     TankorentSiteSync sync(&nam, installDir.path());
     sync.clear();
     check(TankorentSiteCatalog::load(installDir.path()).isEmpty(), "removing Tankorent deletes its site files");
+
+    SiteNetwork network;
+    network.sites = payload;
+    TankorentSiteSync installing(&network, installDir.path());
+    QJSEngine js;
+    TankorentSiteBridge bridge(&network, installDir.path(), nullptr, &installing);
+    QJSEngine::setObjectOwnership(&bridge, QJSEngine::CppOwnership);
+    js.globalObject().setProperty("sites", js.newQObject(&bridge));
+    installing.sync(QUrl("https://w.example/manifest.json"));
+    const auto callbacks = js.evaluate("var completed=0, missing=0; (function(rows, e) {"
+                                       " ++completed; if(e==='not-installed') ++missing; })");
+    bridge.search("piratebay", "test", "books", callbacks);
+    bridge.cancel(bridge.search("piratebay", "test", "audiobooks", callbacks));
+    QEventLoop wait;
+    QTimer::singleShot(600, &wait, &QEventLoop::quit);
+    wait.exec();
+    check(network.searches == 1 && js.evaluate("completed===1 && missing===0").toBool(),
+          "first searches wait for site delivery and respect cancellation");
+    installing.clear();
+    network.sites = "{}";
+    installing.sync(QUrl("https://w.example/manifest.json"));
+    bridge.search("piratebay", "test", "books", callbacks);
+    QTimer::singleShot(200, &wait, &QEventLoop::quit);
+    wait.exec();
+    check(network.searches == 1 && js.evaluate("completed===2 && missing===1").toBool(),
+          "a failed site install releases the waiting search once");
 }
 
 int live(const QString &sitesDir)

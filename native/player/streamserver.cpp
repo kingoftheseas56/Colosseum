@@ -508,12 +508,14 @@ void StreamServer::prepareFile(const QString &token, const QString &infoHash, in
     });
 }
 
-void StreamServer::queueFiles(const QString &infoHash, const QList<int> &files)
+void StreamServer::queueFiles(const QString &infoHash, const QList<int> &files, bool audiobook)
 {
     if (!ready()) return;
     QJsonArray list;
     for (int file : files) list.append(file);
-    QNetworkRequest request{QUrl(QStringLiteral("http://127.0.0.1:%1/%2/next").arg(m_port).arg(infoHash))};
+    QUrl url(QStringLiteral("http://127.0.0.1:%1/%2/next").arg(m_port).arg(infoHash));
+    if (audiobook) url.setQuery(QStringLiteral("audiobook=1"));
+    QNetworkRequest request{url};
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setTransferTimeout(5000);
     auto *reply = m_nam->post(request, QJsonDocument(QJsonObject{{"files", list}}).toJson(QJsonDocument::Compact));
@@ -673,6 +675,17 @@ void StreamServer::onStdout()
             Q_EMIT readyChanged();
             Q_EMIT startingChanged();
             pushTunedSettings();   // flushes pending once the caps have landed
+        }
+    }
+    // A partial piece is still invisible to both mpv and Read Along. Deliver
+    // progress once per complete line, even on a split or batched pipe read.
+    if (m_port > 0) {
+        static const QRegularExpression progress(QStringLiteral("^Audio buffering ([0-9a-f]{40})/([0-9]+)$"));
+        for (auto end = m_stdoutBuf.indexOf('\n'); end >= 0; end = m_stdoutBuf.indexOf('\n')) {
+            const auto m = progress.match(m_stdoutBuf.left(end).trimmed());
+            m_stdoutBuf.remove(0, end + 1);
+            if (m.hasMatch())
+                Q_EMIT audiobookProgress(streamUrl(m.captured(1), m.captured(2).toInt()) + QStringLiteral("?audiobook=1"));
         }
     }
     // keep the buffer from growing unbounded once we're up

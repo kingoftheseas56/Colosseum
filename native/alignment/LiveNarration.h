@@ -18,6 +18,9 @@ class LiveNarration final : public QObject {
 public:
     explicit LiveNarration(QObject *parent);
     ~LiveNarration() override;
+#ifndef Q_OS_ANDROID
+    void streamProgress(const QString &url);
+#endif
     bool available() const;
     bool buffering() const { return m_buffering; }
     int buffered() const { return m_ahead; }
@@ -45,6 +48,7 @@ signals:
     void readyAt(qint64 ms);
     void paired(const QString &recording);
     void unpaired(const QString &recording);
+    void pairingUnavailable(const QString &recording);
     void paintRequested(QVariantMap cue);
     void clearRequested();
     void navigationRequested(QVariantMap location);

@@ -42,6 +42,26 @@
 #endif
 
 namespace {
+// The loopback torrent server also feeds video. Limit buffering for just the
+// audiobook entry, including a seek that has to reopen its HTTP resource.
+QStringList loadCommand(MpvController *controller, const QString &path, QString options = {})
+{
+    QStringList args{QStringLiteral("loadfile"), path, QStringLiteral("replace")};
+    if (path.startsWith(QStringLiteral("http://127.0.0.1:")) && path.endsWith(QStringLiteral("?audiobook=1"))) {
+        if (!options.isEmpty()) options += QLatin1Char(',');
+        options += QStringLiteral("stream-buffer-size=128KiB,demuxer-max-bytes=1MiB,cache-secs=20,"
+                                  "demuxer-readahead-secs=20,network-timeout=65,demuxer-lavf-o=fflags=+fastseek");
+        // Recent mpv builds have a separate HTTP cache, even when paused.
+        if (controller->getProperty(QStringLiteral("options/curl-enabled")).toBool()) {
+            options += QStringLiteral(",curl-buffer-size=128KiB");
+            if (controller->getProperty(QStringLiteral("options/curl-max-request-size")).canConvert<qlonglong>())
+                options += QStringLiteral(",curl-max-request-size=256KiB");
+        }
+    }
+    if (!options.isEmpty()) args << QStringLiteral("-1") << options;
+    return args;
+}
+
 #ifdef COLOSSEUM_MPV_XCB
 xcb_connection_t *x11Connection()
 {
@@ -934,8 +954,7 @@ void MpvItem::issueLoadFile(const QString &file)
         state->loaded = false;
         state->reconfigured = false;
         state->reopenSeekSerial = 0;
-        const auto result = controller->command(
-            {QStringLiteral("loadfile"), path, QStringLiteral("replace")}).toMap();
+        const auto result = controller->command(loadCommand(controller, path)).toMap();
         state->expectedEntry = result.value(QStringLiteral("playlist_entry_id"), -1).toLongLong();
         // Older libmpv versions do not return the inserted id. loadfile is
         // synchronous: fall back to one replacement-playlist snapshot, never
@@ -1041,9 +1060,8 @@ void MpvItem::seekExactTracked(double seconds, quint64 requestSerial)
                     state->expectedEntry = -1;
                     state->acceptNextEntry = state->started = state->loaded = state->reconfigured = false;
                     state->reopenSeekSerial = requestSerial;
-                    const auto result = controller->command(
-                        {QStringLiteral("loadfile"), resource, QStringLiteral("replace"),
-                         QStringLiteral("-1"), QStringLiteral("start=%1").arg(target, 0, 'f', 3)});
+                    const auto result = controller->command(loadCommand(
+                        controller, resource, QStringLiteral("start=%1").arg(target, 0, 'f', 3)));
                     state->expectedEntry = result.toMap().value(QStringLiteral("playlist_entry_id"), -1).toLongLong();
                     if (state->expectedEntry < 0) {
                         const auto playlist = controller->getProperty(QStringLiteral("playlist")).toList();

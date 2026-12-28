@@ -469,7 +469,15 @@ struct Wire : std::enable_shared_from_this<Wire> {
     awaitable<void> flush(EngineP keep);
 };
 
-struct Reader { int cur = 0, last = 0, block = 0; EventP ev; };     // the piece (and block) a player is on, and the last piece it asked for
+// Audiobooks can be hours long in a single file. Keep their lookahead tied to
+// the active HTTP reader, independently of video and downloads in the same swarm.
+constexpr i64 AUDIO_LOOKAHEAD = 512 * 1024;
+struct Reader {
+    int cur = 0, last = 0, block = 0;
+    EventP ev;
+    int audioFile = -1;
+    Clock::time_point nextNotice = Clock::now() + 5s;
+};
 using ReaderP = std::shared_ptr<Reader>;
 struct Selection { int from = 0, to = 0, offset = 0, priority = 0; EventP notify; ReaderP reader; };
 using SelP = std::shared_ptr<Selection>;
@@ -777,26 +785,38 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
 
     // --- selections ---
-    int window() const {
+    int window(bool audiobook = false) const {
         // Count the current piece against the byte allowance too.
-        return int(std::clamp<i64>(g_cache.ahead() / plen - 1, 0, npieces));
+        const i64 bytes = audiobook ? std::min(g_cache.ahead(), AUDIO_LOOKAHEAD) : g_cache.ahead();
+        return int(std::clamp<i64>(bytes / plen - 1, 0, npieces));
     }
-    void discardObsolete() {
+    void discardObsolete(bool cancelPending = false) {
         for (auto it = assembling.begin(); it != assembling.end();) {
             const int i = *it;
             if (wantedSoon(i)) { ++it; continue; }
+            // An audiobook seek or stop can abandon part of a large piece.
+            // Release its wire slots too. Keep anything another reader needs.
+            if (cancelPending) {
+                for (const auto &peer : wires) {
+                    for (size_t n = peer->requests.size(); n > 0; --n) {
+                        const auto &q = peer->requests[n - 1];
+                        if (q.piece == i) cancelCopy(peer, i, q.block, pieces[size_t(i)]);
+                    }
+                }
+            }
             // Late replies hold only a weak reference to the old assembly.
             reservations[size_t(i)].clear();
             if (!have[size_t(i)]) forget(i);
             it = assembling.erase(it);
         }
     }
-    int reach(const Selection &s) const { return std::min(s.to, s.reader->cur + window()); }
+    int reach(const Selection &s) const { return std::min(s.to, s.reader->cur + window(s.reader->audioFile >= 0)); }
     bool wantedSoon(int i) const {
         if (opening.contains(i) && Clock::now() < opening.until) return true;
         if (std::any_of(selection.begin(), selection.end(), [i](auto &s) { return !s->priority && i >= s->from && i <= s->to; })) return true;
-        const int w = window();
-        return std::any_of(readers.begin(), readers.end(), [&](auto &r) { return i >= r->cur && i <= std::min(r->last, r->cur + w); });
+        return std::any_of(readers.begin(), readers.end(), [&](auto &r) {
+            return i >= r->cur && i <= std::min(r->last, r->cur + window(r->audioFile >= 0));
+        });
     }
     void forget(int i) {                       // the piece is gone from the cache
         const size_t u = size_t(i);
@@ -812,10 +832,11 @@ struct Engine : std::enable_shared_from_this<Engine> {
         refresh();
     }
     // The files the player will want after this one, in order. They wait behind anything being read.
-    void upNext(const std::vector<File> &files) {
+    void upNext(const std::vector<File> &files, bool audiobook = false) {
         listening = !files.empty();
         std::erase_if(selection, [](auto &s) { return !s->priority; });
         i64 room = g_cache.ahead() / 2;
+        if (audiobook) room = std::min(room, AUDIO_LOOKAHEAD);
         for (auto &f : files) {
             if (f.length <= 0) continue;
             if (room <= 0) break;
@@ -823,7 +844,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
             room -= f.length;
             select(from, to, 0, std::make_shared<Event>(ex), std::make_shared<Reader>(Reader{from, to, 0, nullptr}));
         }
-        discardObsolete();
+        discardObsolete(audiobook);
         refresh();
     }
     void refresh() { gc(); interest(); tick(); }
@@ -1130,6 +1151,14 @@ struct Engine : std::enable_shared_from_this<Engine> {
                     buf->cancel(q.block);
             } else if (buf->state[size_t(q.block)] != 2) {
                 cancelSibling(q, buf);
+                // The decoder may need more than one piece before it can
+                // produce sound (e.g. an M4B's index is at the end). Signal
+                // only new blocks the reader needs. HTTP stays hash-checked.
+                for (const auto &reader : readers) {
+                    if (reader->audioFile < 0 || reader->cur != q.piece || Clock::now() < reader->nextNotice) continue;
+                    reader->nextNotice = Clock::now() + 5s;
+                    std::cout << "Audio buffering " << hex(ih) << "/" << reader->audioFile << std::endl;
+                }
                 if (auto job = repairs.find(q.piece); job != repairs.end()) job->second.progress = Clock::now();
                 if (buf->put(q.block, *data, w->addr)) pieceDone(q.piece, *buf);
             }
@@ -1241,15 +1270,16 @@ struct Engine : std::enable_shared_from_this<Engine> {
     }
 
     // --- reading: pieces in order ---
-    awaitable<void> read(File f, i64 start, i64 end, std::shared_ptr<tcp::socket> out, std::shared_ptr<bool> playerGone, EventP ev) {
-        if (start == 0) prime(f);
+    awaitable<void> read(int fileIdx, i64 start, i64 end, std::shared_ptr<tcp::socket> out, std::shared_ptr<bool> playerGone, EventP ev, bool audiobook) {
+        const auto &f = files[size_t(fileIdx)];
+        if (start == 0 && !audiobook) prime(f);
         const int id = ++reads;
         log.add("read", "\"id\":" + std::to_string(id) + ",\"from\":" + std::to_string(start) + ",\"to\":" + std::to_string(end));
         const i64 off = start + f.offset;
         int piece = int(off / plen);
         const int last = int((end + f.offset) / plen);
         i64 skip = off - piece * plen, missing = end - start + 1;
-        auto me = std::make_shared<Reader>(Reader{piece, last, int(skip / BLOCK), ev});
+        auto me = std::make_shared<Reader>(Reader{piece, last, int(skip / BLOCK), ev, audiobook ? fileIdx : -1});
         readers.push_back(me);
         ++g_cache.readers;
         waiters.insert(ev);
@@ -1298,7 +1328,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
         std::erase(readers, me);
         --g_cache.readers;
         if (!closed) interest();
-        discardObsolete();
+        discardObsolete(audiobook);
         g_cache.trim();
         if (std::erase_if(selection, [&](auto &s) { return s->notify == ev; }) && !closed) refresh();
     }
@@ -1833,6 +1863,7 @@ static awaitable<void> serve(tcp::socket sock) {
     std::smatch m;
     if (!std::regex_search(head, m, line)) co_return;
     const string method = m[1], path = m[2];
+    const bool audiobook = m[3] == "?audiobook=1";
     if (path == "/settings") {
         static const std::regex conns(R"re("btMaxConnections"\s*:\s*(\d{1,4})\b)re");
         std::smatch v;
@@ -1893,7 +1924,7 @@ static awaitable<void> serve(tcp::socket sock) {
         std::vector<File> files;
         for (std::sregex_iterator it(ids.begin(), ids.end(), number), end; it != end; ++it)
             if (const size_t i = std::stoul(it->str()); i < eng->files.size()) files.push_back(eng->files[i]);
-        eng->upNext(files);
+        eng->upNext(files, audiobook);
         co_await reply(200, "{}");
         co_return;
     }
@@ -1924,7 +1955,7 @@ static awaitable<void> serve(tcp::socket sock) {
     if (method == "HEAD") co_return;
     auto gone = std::make_shared<bool>(false);
     eng->spawn(watchPlayer(s, gone, ev));
-    co_await eng->read(f, a, z, s, gone, ev);
+    co_await eng->read(idx, a, z, s, gone, ev, audiobook);
     boost::system::error_code ig;
     s->shutdown(tcp::socket::shutdown_send, ig);   // the watcher closes it once the player does
 }

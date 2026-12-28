@@ -128,10 +128,23 @@ FocusScope {
         Button {
             objectName: "skipNarrationBuffer"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("Continue without sync")
-            flat: true
+            id: back
+            text: screen.error ? qsTr("Go back") : qsTr("Cancel")
+            implicitWidth: Math.max(108, implicitContentWidth + 36)
+            implicitHeight: 42
             onClicked: screen.cancel()
-            palette.buttonText: "#ded3cf"
+            background: Rectangle {
+                radius: height / 2
+                color: back.down ? "#594336" : back.hovered ? "#47352b" : "#30272a"
+                border.color: back.visualFocus ? screen.gold : "#68574c"
+            }
+            contentItem: Text {
+                text: back.text
+                color: "#fff3d9"
+                font { pixelSize: 14; weight: Font.DemiBold }
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
         }
     }
 }

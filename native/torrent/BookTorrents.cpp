@@ -3,6 +3,7 @@
 #include "TankorentSearchService.h"
 #include "BookTorrentDownloader.h"
 #include "BookTorrentRanker.h"
+#include "BookTorrentMagnet.h"
 
 BookTorrents::BookTorrents(QNetworkAccessManager* searchNam, TorrentEngine* engine, QObject* parent)
     : QObject(parent),
@@ -50,6 +51,7 @@ void BookTorrents::onSearchDone(const QString& handle)
         QVariantMap m;
         m[QStringLiteral("title")]     = rt.src.title;
         m[QStringLiteral("infoHash")]  = rt.src.infoHash;
+        m[QStringLiteral("trackers")]  = BookTorrentMagnet::trackersOf(rt.src.magnetUri);
         m[QStringLiteral("seeders")]   = rt.src.seeders;
         m[QStringLiteral("sizeBytes")] = static_cast<double>(rt.src.sizeBytes);
         m[QStringLiteral("size")]      = humanSize(rt.src.sizeBytes);

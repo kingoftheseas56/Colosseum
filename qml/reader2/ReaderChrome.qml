@@ -27,6 +27,11 @@ Item {
     property var narrationPage: ({})
     readonly property var stock: L.narrationStock(narrationPage.paper)
     property string seekNotice: ""
+    property string narrationStatus: ""
+    onNarrationStatusChanged: {
+        if (narrationStatus) wake()
+        updatePin()
+    }
     Timer { id: noticeTimer; interval: 2400; onTriggered: chrome.seekNotice = "" }
     function showSeekNotice(message) {
         seekNotice = message
@@ -106,7 +111,7 @@ Item {
     }
 
     // While any overlay is open the bar is pinned; closing it restarts the idle countdown.
-    function updatePin() { setPanelOpen(narration.visible || touchStyleOpen || (audioLoader.item && audioLoader.item.interacting) || chrome.keyboardFocusWithin) }
+    function updatePin() { setPanelOpen(!!narrationStatus || narration.visible || touchStyleOpen || (audioLoader.item && audioLoader.item.interacting) || chrome.keyboardFocusWithin) }
 
     Timer { interval: 300; running: true; repeat: true; onTriggered: chrome.tick() }
 

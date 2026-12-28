@@ -1587,6 +1587,9 @@ int main(int argc, char *argv[]) {
 #endif
 #ifdef COLOSSEUM_CAVAALIGN
     auto *narration = new LiveNarration(&backendServices);
+#ifndef Q_OS_ANDROID
+    QObject::connect(stream, &StreamServer::audiobookProgress, narration, &LiveNarration::streamProgress);
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("ReadAlong"), narration);
 #ifdef COLOSSEUM_UNIX_READER
     engine.rootContext()->setContextProperty(QStringLiteral("BuiltinReader4"), true);
@@ -2139,7 +2142,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(extensions, &ExtensionsStore::changed, tankorentSites, syncTankorentSites);
     // Screens run installed site files through this (Biblio's AudioBookBay editions).
     engine.rootContext()->setContextProperty(QStringLiteral("TankorentSites"),
-        new TankorentSiteBridge(dlNam, TankorentSiteCatalog::defaultDirectory(), &backendServices));
+        new TankorentSiteBridge(dlNam, TankorentSiteCatalog::defaultDirectory(), &backendServices, tankorentSites));
     const auto sourceEnabled = [extensions](const QString &id) {
         for (const auto &item : extensions->installed()) {
             const auto row = item.toMap();

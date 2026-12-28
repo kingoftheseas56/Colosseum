@@ -32,7 +32,8 @@ class LocalEngine : public StreamServer {
 public:
     using StreamServer::StreamServer;
     void requestMagnetManifest(const QString &token, const QString &hash, const QString &) override
-    { StreamServer::requestMagnetManifest(token, hash, magnet); }
+    { ++requests; StreamServer::requestMagnetManifest(token, hash, magnet); }
+    int requests = 0;
     QString magnet;
 };
 
@@ -86,6 +87,7 @@ int main(int argc, char **argv) {
         const auto files = stream.files(key);
         expect(files.size() == 3 && stream.names(key) == order, "only the audio files, in listening order");
         if (files.size() != 3) return failures;
+        expect(QUrl(files.first()).query() == "audiobook=1", "the player and aligner request bounded audiobook ranges");
         bool same = true;
         for (int i = 0; i < 3; ++i) { const auto got = fetch(files[i], 200000, 70000); same &= got.size() == 70000 && got == original(order[i], 200000, 70000); }
         expect(same, "each address is that file, from the middle too");
@@ -103,6 +105,22 @@ int main(int argc, char **argv) {
         expect(until([&] { return found.size() == 2; }, 20000) && found["raced"] == files && found["bad"].isEmpty(), "recordings can be looked up side by side");
         expect(named["raced"].size() == 3 && named["raced"].first().endsWith(order.first()) && named["bad"].isEmpty(), "each with its files' own names");
         expect(!stream.has("raced") && stream.files(key) == files, "looking up remembers nothing and leaves the open book alone");
+        stream.stopFinding("raced");
+        const auto before = engine.requests;
+        ready.clear();
+        stream.remember(other);
+        stream.open("raced");
+        expect(ready.isEmpty() && until([&] { return ready == "raced"; }, 1000)
+            && stream.files("raced") == files && engine.requests == before, "the winner plays without requesting the same manifest again");
+        stream.forget("raced");
+        bool reusable = true;
+        for (int i = 0; i < 35; ++i) {
+            found.clear();
+            stream.find(other);
+            if (!until([&] { return found.contains("raced"); }, 3000) || found["raced"] != files) { reusable = false; break; }
+            stream.stopFinding();
+        }
+        expect(reusable, "completed lookups release the stream server's request slots");
         found.clear();
         stream.find(other);
         stream.stopFinding();

@@ -139,6 +139,7 @@ TestCase {
             return { success: true }
         }
         function recordingsForWork(key) { return recordings.filter(r => r.pairKey === key) }
+        function localFiles(key) { return recordings.find(r => r.recordingKey === key)?.files || [] }
         function setDefaultRecording(pair, key) {
             recordings = recordings.map(r => Object.assign({}, r, { preferred: r.recordingKey === key }))
             return true
@@ -485,7 +486,30 @@ TestCase {
         live[2].triggered()
         compare(listenLive.signalArguments[1][0].sourceKind, "abb")
         compare(listenLive.signalArguments[1][0].recordingKey, item.pairKey + "#src:" + abb)
+        const list = findChild(item, "biblioAudioResults")
+        item.ensureBookItemVisible(seeds)
+        wait(50)
+        mouseClick(seeds, seeds.width / 2, seeds.height / 2)
+        compare(listenLive.count, 3)
+        compare(listenLive.signalArguments[2][0].infoHash, hash)
+        list.currentIndex = item.filteredAudio.findIndex(row => row.infoHash === abb)
+        promptHost.requestActivate()
+        list.forceActiveFocus()
+        tryCompare(list, "activeFocus", true)
+        keyClick(Qt.Key_Return)
+        compare(listenLive.count, 4)
+        compare(listenLive.signalArguments[3][0].infoHash, abb)
+        list.currentIndex = item.filteredAudio.findIndex(row => row.infoHash === pack)
+        keyClick(Qt.Key_Return)
+        verify(item.readError.includes("collection"))
+        compare(listenLive.count, 4)
         compare(audiobooks.downloads, before)
+        const index = item.filteredAudio.findIndex(row => row.infoHash === hash)
+        const download = findChild(item, "biblioSourceDownload_Tankorent_" + index)
+        item.ensureBookItemVisible(download)
+        wait(50)
+        mouseClick(download, download.width / 2, download.height / 2)
+        compare(audiobooks.downloads, before + 1)
     }
     function test_tankorent_during_abb_outage() {
         extensions.setRows([{id:"colosseum.well.indexers",enabled:true}])
@@ -868,16 +892,24 @@ TestCase {
         QtObject {
             property var asked: []
             property var raced: []
+            property bool awaiting: false
+            property var joined: []
             property var cancelled: []
+            property bool epubOnly: false
             property var kept: ({})
             signal progress(string edition, real received, real total)
             signal finished(string edition, string path, string title, string language)
             signal failed(string edition, string reason)
-            function open(edition, format, title, author) { asked = asked.concat([{ edition, format, title, author }]) }
-            function race(copies, title, author) {
-                raced = raced.concat([copies.map(copy => copy.id)])
-                open(copies[0].id, copies[0].format, title, author)
+            function open(edition, format, title, author, trackers, requireEpub) {
+                epubOnly = !!requireEpub
+                asked = asked.concat([{ edition, format, title, author }])
             }
+            function race(copies, title, author, requireEpub, stillLooking) {
+                awaiting = !!stillLooking
+                raced = raced.concat([copies.map(copy => copy.id)])
+                open(copies[0].id, copies[0].format, title, author, copies[0].trackers, requireEpub)
+            }
+            function finishLookup(id, copies) { joined = joined.concat([{ id, copies }]) }
             function cancel(edition) { cancelled = cancelled.concat([edition]) }
             function localBook(edition, title) { return kept[edition] || "" }
             function owns(edition, path) { return path.includes(edition) }
@@ -936,6 +968,7 @@ TestCase {
         compare(item.primaryReadStatus(), "")                  // sources are named on their own page
         item.readBook()
         compare(store.asked, [{ edition: md5, format: "epub", title: "Offline fixture", author: "Author" }])
+        verify(!store.epubOnly)
         compare(item.primaryReadStatus(), "Opening your book…")
         store.progress(md5, 25, 100)
         compare(item.primaryReadStatus(), "Opening your book… 25%")
@@ -1049,6 +1082,7 @@ TestCase {
             property int stops: 0
             signal paired(string key)
             signal unpaired(string key)
+            signal pairingUnavailable(string key)
             function pair(book, key, files) { heard.push([book, key, files]) }
             function stopPairing() { ++stops }
         }
@@ -1059,11 +1093,13 @@ TestCase {
             property int revision: 0
             property var asked: []
             property var remembered: []
+            property string winner: ""
+            property bool accept: true
             signal found(string key, var files, var names)
             function recordingsForWork(key) { return remembered }
-            function remember(request) { remembered = [request]; ++revision; return true }
+            function remember(request) { if (!accept) return false; remembered = [request]; ++revision; return true }
             function find(request) { asked.push(request.recordingKey) }
-            function stopFinding() {}
+            function stopFinding(key) { winner = key || "" }
         }
     }
     // A page whose EPUB is ready and that has these audiobooks: letters, each one a torrent.
@@ -1081,6 +1117,91 @@ TestCase {
     function audioRow(item, letter) {
         return { slug: letter, infoHash: letter.repeat(40), title: letter, narrators: [],
                  request: { sourceKind: "tankorent", infoHash: letter.repeat(40), recordingKey: letter, pairKey: item.pairKey } }
+    }
+    function test_reopening_keeps_the_recording_and_uses_its_current_trackers() {
+        const item = racingPage(["b", "a"])
+        const saved = audioRow(item, "a").request
+        saved.trackers = ["udp://old", "udp://shared"]
+        saved.names = ["chapter.mp3"]
+        item.audioStreamsRef.remember(saved)
+        const current = audioRow(item, "a"), other = audioRow(item, "b")
+        current.request.trackers = ["udp://new", "udp://shared"]
+        other.request.trackers = ["udp://different"]
+        item.abRows = [other, current]
+        const rows = item.pairCandidates()
+        compare(rows.map(row => row.key), ["a", "b"])
+        compare(rows[0].request.names, ["chapter.mp3"])
+        compare(rows[0].request.trackers, ["udp://new", "udp://shared", "udp://old"])
+        listens.target = item
+        listens.clear()
+        item.listen()
+        compare(listens.signalArguments[0][0].trackers, rows[0].request.trackers)
+    }
+    function test_read_along_starts_the_first_epub_and_accepts_a_late_catalogue() {
+        const tor = { title: "Offline fixture by Author", format: "EPUB", seeders: 12,
+                      infoHash: "b".repeat(40), trackers: ["udp://current"] }
+        for (const torrentFirst of [true, false]) {
+            const item = racingPage(["a"]), store = item.bookStreamsRef
+            if (torrentFirst) item.editions = []
+            else item.torLoading = true
+            if (torrentFirst) { item.edLoading = true; item.torrents = [tor] }
+            item.readAlong()
+            const first = torrentFirst ? tor.infoHash : md5
+            const other = torrentFirst ? md5 : tor.infoHash
+            compare(store.raced, [[first]])
+            verify(store.awaiting && store.epubOnly)
+            compare(item.audioStreamsRef.asked, [])
+            if (torrentFirst) { item.editions = [edition()]; item.edLoading = false }
+            else { item.torrents = [tor]; item.torLoading = false }
+            item._resolvePendingLookup(item.pendingReadGeneration)
+            item._resolvePendingLookup(item.pendingReadGeneration)
+            compare(store.asked.length, 1)
+            compare(store.joined.length, 1)
+            compare(store.joined[0].id, first)
+            compare(store.joined[0].copies.map(copy => copy.id), [other])
+            if (!torrentFirst) compare(store.joined[0].copies[0].trackers, tor.trackers)
+            compare(item.audioStreamsRef.asked, [])
+            store.finished(other, "/cache/winner.epub", "", "")
+            compare(item.audioStreamsRef.asked, ["a"])
+            store.finished(first, "/cache/loser.epub", "", "")
+            compare(item.audioStreamsRef.asked, ["a"])
+            item._invalidateReadIntent()
+        }
+    }
+    function test_read_along_recognises_a_named_epub_and_limits_the_race_to_one_torrent() {
+        const item = racingPage(["a"]), store = item.bookStreamsRef
+        const release = (id, format, note, seeders) => ({
+            title: "Offline fixture by Author " + note, format, seeders, infoHash: id.repeat(40)
+        })
+        item.editions = []
+        item.edLoading = true
+        item.torrents = [release("a", "EBOOK", "(mobi, PDF)", 100),
+                         release("b", "EBOOK", "(epub,mobi)", 52),
+                         release("c", "EPUB", "", 13)]
+        item.readAlong()
+        compare(store.raced, [["b".repeat(40)]])
+        verify(store.epubOnly)
+        item.editions = [edition()]
+        item.edLoading = false
+        item._resolvePendingLookup(item.pendingReadGeneration)
+        compare(store.joined[0].copies.map(copy => copy.id), [md5])
+        compare(item.audioStreamsRef.asked, [])
+        item._invalidateReadIntent()
+    }
+    function test_late_search_after_cancel_and_ordinary_read() {
+        const item = racingPage(["a"]), store = item.bookStreamsRef
+        item.torLoading = true
+        item.readBook()
+        compare(store.asked.length, 0)
+        item.readAlong()
+        compare(store.raced, [[md5]])
+        findChild(item, "biblioReadAlong").clicked()
+        compare(store.cancelled, [md5])
+        item.torLoading = false
+        item._resolvePendingLookup(item.pendingReadGeneration)
+        store.finished(md5, "/cache/stale.epub", "", "")
+        compare(store.joined, [])
+        compare(item.audioStreamsRef.asked, [])
     }
     function test_read_along_races_the_recordings() {
         const item = racingPage(["a", "b", "c", "d"])
@@ -1104,9 +1225,69 @@ TestCase {
         compare(alongs.signalArguments[0][0].path, "/cache/book.epub")
         compare(alongs.signalArguments[0][1], "d")
         compare(streams.remembered[0].recordingKey, "d")
+        compare(streams.winner, "d")
         narration.paired("b")
         compare(alongs.count, 1)
         compare(item.autoPair.count, 0)
+    }
+    function test_read_along_action_cancels_at_either_stage() {
+        const item = racingPage(["a"])
+        const store = item.bookStreamsRef, streams = item.audioStreamsRef
+        const action = findChild(item, "biblioReadAlong")
+        action.clicked()
+        compare(action.text, "Cancel")
+        verify(store.epubOnly)
+        compare(item.primaryReadLabel(), "Read")
+        store.progress(md5, 1, 4)
+        compare(findChild(item, "biblioBookProgress").fraction, 0.25)
+        verify(item.primaryReadStatus().includes("25%"))
+        action.clicked()
+        compare(store.cancelled, [md5])
+        store.finished(md5, "/cache/book.epub", "", "")
+        compare(streams.asked, [])
+        compare(action.text, "Read Along")
+        action.clicked()
+        store.finished(md5, "/cache/book.epub", "", "")
+        streams.found("a", ["a1"], [])
+        compare(action.text, "Cancel")
+        action.clicked()
+        item.narrationRef.paired("a")
+        compare(alongs.count, 0)
+        compare(streams.remembered, [])
+        compare(action.text, "Read Along")
+    }
+    function test_stalled_audio_does_not_reacquire_the_book() {
+        const item = racingPage(["a"], [{md5, format: "epub", best: true, exact: true},
+                                            {md5: "b".repeat(32), format: "epub", exact: true}])
+        item.readAlong()
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
+        item.audioStreamsRef.found("a", ["a1"], [])
+        item.narrationRef.pairingUnavailable("a")
+        tryCompare(item, "sourceMode", "audio")
+        compare(item.bookStreamsRef.asked.length, 1)
+        verify(item.readError.includes("sharing"))
+        compare(alongs.count, 0)
+    }
+    function test_unremembered_stream_cannot_open_a_silent_reader() {
+        const item = racingPage(["a"])
+        item.audioStreamsRef.accept = false
+        item.readAlong()
+        item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")
+        item.audioStreamsRef.found("a", ["a1"], [])
+        item.narrationRef.paired("a")
+        compare(item.sourceMode, "audio")
+        verify(item.readError.length > 0)
+        compare(alongs.count, 0)
+    }
+    function test_only_a_complete_epub_can_enter_pairing() {
+        const item = racingPage(["a"], [{md5: "b".repeat(32), format: "pdf", best: true},
+                                            {md5, format: "epub", exact: true}])
+        item.readAlong()
+        compare(item.bookStreamsRef.asked[0].edition, md5)
+        item.bookStreamsRef.finished(md5, "/cache/book.pdf", "", "")
+        compare(item.sourceMode, "book")
+        compare(item.audioStreamsRef.asked, [])
+        compare(alongs.count, 0)
     }
     function test_a_silent_torrent_waits_its_turn_and_nothing_fitting_opens_the_sources() {
         const item = racingPage(["a", "b", "c", "d"])
@@ -1304,9 +1485,10 @@ TestCase {
     }
     function test_recordings_on_this_device_race_before_any_stream() {
         const item = racingPage(["a"])
-        item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
-        item.audiobooksRef = { localFiles: key => [key + ".m4b"], isDownloaded: () => true, recordingsForWork: () => [] }
-        item.localRecordings = [{ recordingKey: "one" }, { recordingKey: "two" }]
+        audiobooks.recordings = ["one", "two"].map(key => ({
+            recordingKey: key, pairKey: item.pairKey, files: [key + ".m4b"]
+        }))
+        item.localRecordings = audiobooks.recordingsForWork(item.pairKey)
         const streams = item.audioStreamsRef, narration = item.narrationRef
         item.readAlong()
         item.bookStreamsRef.finished(md5, "/cache/book.epub", "", "")

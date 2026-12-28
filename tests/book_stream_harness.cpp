@@ -3,6 +3,7 @@
 #include "engine/BookDownloader.h"
 #include "engine/BookStream.h"
 #include "player/streamserver.h"
+#include "torrent/BookTorrentMagnet.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -34,8 +35,12 @@ static QByteArray bytes(const QString &path) {
 class LocalEngine : public StreamServer {
 public:
     using StreamServer::StreamServer;
-    void requestMagnetManifest(const QString &token, const QString &hash, const QString &) override
-    { StreamServer::requestMagnetManifest(token, hash, magnet); }
+    void requestMagnetManifest(const QString &token, const QString &hash, const QString &requested) override
+    {
+        requestedTrackers = BookTorrentMagnet::trackersOf(requested);
+        StreamServer::requestMagnetManifest(token, hash, magnet);
+    }
+    QStringList requestedTrackers;
     QString magnet;
 };
 
@@ -88,10 +93,16 @@ int main(int argc, char **argv) {
     expect(left() == QStringList{md5 + ".epub"}, "nothing half fetched is left behind");
     expect(named == "LibGen itself" && spoken == "pt-BR", "it says what the file calls itself, and its language");
     const QString first = path;
+    QFile cached(first);
+    if (!cached.open(QIODevice::ReadWrite)) return 3;
+    cached.setFileTime(QDateTime::currentDateTime().addSecs(-60), QFileDevice::FileModificationTime);
+    cached.close();
+    const auto modified = QFileInfo(first).lastModified();
     clear();
     pages.clear();
     stream.open(md5, "epub", "A Book", "Someone");
     expect(done.isEmpty() && until([&] { return done == md5; }, 1000) && path == first, "the second time it is already here");
+    expect(QFileInfo(first).lastModified() == modified, "reopening preserves the EPUB's saved narration timings");
     expect(named == "LibGen itself", "and still says it");
     QFile::remove(first);
     expect(stream.localBook(md5, "A Book").isEmpty() && stream.owns(md5, first), "a cleared copy is gone, but its place is still known");
@@ -127,7 +138,10 @@ int main(int argc, char **argv) {
 
     clear();
     clock.start();
-    stream.open(hash, {}, "Dune", "Frank Herbert");
+    const auto localTrackers = BookTorrentMagnet::trackersOf(engine.magnet);
+    stream.open(hash, {}, "Dune", "Frank Herbert", localTrackers);
+    expect(!localTrackers.isEmpty() && engine.requestedTrackers.contains(localTrackers.first()),
+           "the EPUB request includes the source's own tracker");
     expect(until([&] { return done == hash; }, 25000), "a book opens out of a torrent");
     std::printf("torrent %lld ms\n", clock.elapsed());
     expect(!path.isEmpty() && bytes(path) == bytes(originals + "/Dune - Frank Herbert.epub"), "the EPUB of that title");
@@ -135,13 +149,19 @@ int main(int argc, char **argv) {
     const QString dune = path;
     clear();
     expect(stream.localBook(hash, "Dune Messiah").isEmpty(), "another book of the same torrent is not mistaken for it");
-    stream.open(hash, {}, "Dune Messiah", "Frank Herbert");
+    stream.open(hash, {}, "Dune Messiah", "Frank Herbert", localTrackers, true);
     expect(until([&] { return done == hash; }, 25000) && path != dune
-           && bytes(path) == bytes(originals + "/Dune Messiah - Frank Herbert.epub"), "it opens as itself");
+           && bytes(path) == bytes(originals + "/Dune Messiah - Frank Herbert.epub"),
+           "Read Along picks the matching EPUB even when a PDF has the exact title");
     expect(stream.owns(hash, path) && stream.owns(hash, dune), "both belong to that torrent");
 
     clear();
     QFile::remove(dune);
+    const auto pdf = dune.chopped(4) + "pdf";
+    expect(QFile::copy(originals + "/Dune - Frank Herbert.pdf", pdf)
+           && stream.localBook(hash, "Dune") == pdf && stream.localBook(hash, "Dune", true).isEmpty(),
+           "a cached PDF remains available to ordinary Read only");
+    QFile::remove(pdf);
     stream.open(hash, {}, "Dune", "Frank Herbert");
     stream.cancel(hash);
     until([] { return false; }, 1500);
@@ -185,6 +205,19 @@ int main(int argc, char **argv) {
     expect(until([&] { return done == racers["quick"]; }, 1000), "a copy that is already here opens at once");
 
     clear();
+    stream.race(copies({"crawl"}), "Race", "Someone", true, true);
+    expect(until([&] { return fetching() > 0; }, 5000), "the first EPUB starts before the second catalogue answers");
+    stream.finishLookup(racers["crawl"], copies({"quick"}));
+    expect(until([&] { return done == racers["quick"]; }, 1500) && !fetching(),
+           "a late EPUB joins and wins without restarting the original request");
+    clear();
+    stream.race(copies({"crawl"}), "Race", "Someone", true, true);
+    stream.cancel(racers["crawl"]);
+    stream.finishLookup(racers["crawl"], copies({"quick"}));
+    until([] { return false; }, 250);
+    expect(done.isEmpty() && refused.isEmpty() && !fetching(), "a late catalogue cannot reopen a cancelled book");
+
+    clear();
     QFile::remove(dune);
     stream.race(copies({"crawl", "torrent"}), "Dune", "Frank Herbert");
     expect(until([&] { return !done.isEmpty(); }, 25000) && done == hash && path == dune, "a torrent wins from a crawling LibGen");
@@ -198,6 +231,15 @@ int main(int argc, char **argv) {
     expect(until([&] { return !refused.isEmpty(); }, 25000) && refused == gone && done.isEmpty() && !why.isEmpty(), "when no copy comes the race says so");
     until([] { return false; }, 500);
     expect(refusals == 1, "once");
+    clear();
+    // An edition with no links fails immediately. A 503, in contrast, is retried.
+    pages.clear();
+    stream.race(copies({gone}), "Race", "Someone", true, true);
+    until([] { return false; }, 500);
+    expect(refused.isEmpty(), "the first missing EPUB does not reject a pending catalogue");
+    stream.finishLookup(gone, {});
+    expect(until([&] { return refused == gone; }, 5000) && !why.isEmpty(), "an empty late catalogue preserves the failure");
+    pages = {"down"};
     clear();
     stream.race(copies({gone, "steady"}), "Race", "Someone");
     expect(until([&] { return !done.isEmpty(); }, 25000) && done == racers["steady"], "a dead copy does not stop the others");
@@ -216,6 +258,7 @@ int main(int argc, char **argv) {
         QFile old(root + QStringLiteral("/%1.epub").arg(i, 32, 16, QLatin1Char('0')));
         if (!old.open(QIODevice::ReadWrite)) return 3;
         old.setFileTime(QDateTime::currentDateTime().addDays(-1 - i), QFileDevice::FileModificationTime);
+        old.setFileTime(QDateTime::currentDateTime().addDays(-1 - i), QFileDevice::FileAccessTime);
     }
     clear();
     QFile::remove(dune);

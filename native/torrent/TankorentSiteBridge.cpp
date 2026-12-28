@@ -2,14 +2,16 @@
 
 #include "TankorentSiteIndexer.h"
 #include "TankorentSiteResolver.h"
+#include "TankorentSiteSync.h"
 
 #include <QJSEngine>
 #include <QNetworkAccessManager>
 #include <QQmlEngine>
 #include <QTimer>
 
-TankorentSiteBridge::TankorentSiteBridge(QNetworkAccessManager *nam, QString sitesDir, QObject *parent)
-    : QObject(parent), m_nam(nam), m_dir(std::move(sitesDir))
+TankorentSiteBridge::TankorentSiteBridge(QNetworkAccessManager *nam, QString sitesDir, QObject *parent,
+                                         TankorentSiteSync *sync)
+    : QObject(parent), m_nam(nam), m_sync(sync), m_dir(std::move(sitesDir))
 {
 }
 
@@ -60,11 +62,34 @@ void TankorentSiteBridge::finish(int request, const QVariant &value, const QStri
 int TankorentSiteBridge::search(const QString &siteId, const QString &query, const QString &world,
                                 const QJSValue &done)
 {
+    // A fresh install enables the add-on before its site files arrive. Only
+    // missing sites need to wait. Cached sites stay usable during refresh.
+    if (m_sync && m_sync->syncing() && !available(siteId)) {
+        auto *waiter = new QObject(this);
+        const int request = start(waiter, done);
+        const auto resume = [this, request, waiter, siteId, query, world] {
+            if (m_pending.value(request).worker != waiter) return;
+            waiter->deleteLater();
+            startSearch(request, siteId, query, world);
+        };
+        connect(m_sync, &TankorentSiteSync::synced, waiter, resume);
+        connect(m_sync, &TankorentSiteSync::syncFailed, waiter, resume);
+        return request;
+    }
+    const int request = start(nullptr, done);
+    startSearch(request, siteId, query, world);
+    return request;
+}
+
+void TankorentSiteBridge::startSearch(int request, const QString &siteId, const QString &query, const QString &world)
+{
     const auto found = site(siteId);
-    if (!found || !m_nam)
-        return failNow(done, QVariantList(), QStringLiteral("not-installed"));
+    if (!found || !m_nam) {
+        QTimer::singleShot(0, this, [this, request] { finish(request, QVariantList(), QStringLiteral("not-installed")); });
+        return;
+    }
     auto *indexer = new TankorentSiteIndexer(m_nam, *found, this);
-    const int request = start(indexer, done);
+    m_pending[request].worker = indexer;
     connect(indexer, &TorrentIndexer::searchFinished, this, [this, request](const QList<TorrentResult> &results) {
         QVariantList rows;
         rows.reserve(results.size());
@@ -91,7 +116,6 @@ int TankorentSiteBridge::search(const QString &siteId, const QString &query, con
         finish(request, QVariantList(), error.isEmpty() ? QStringLiteral("unavailable") : error);
     });
     indexer->search(query, 30, found->categoryFor(world));
-    return request;
 }
 
 int TankorentSiteBridge::resolve(const QString &siteId, const QString &detailsUrl, const QJSValue &done)

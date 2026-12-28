@@ -23,6 +23,7 @@ public:
     // manifestUrl is Tankorent's transport URL (.../manifest.json). Fetches at
     // most once per manifest URL per session unless force is set.
     void sync(const QUrl &manifestUrl, bool force = false);
+    bool syncing() const { return !m_reply.isNull(); }
     void clear();
 
     static QUrl sitesUrlFor(const QUrl &manifestUrl);

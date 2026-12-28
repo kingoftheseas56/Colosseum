@@ -6,6 +6,7 @@
 #include "AndroidNarrationAudio.h"
 #else
 #include <QProcess>
+#include "NarrationStream.h"
 #endif
 #include <QMutex>
 #include <QTimer>
@@ -283,12 +284,11 @@ QString decoder() {
 #endif
     return QStandardPaths::findExecutable("ffmpeg");
 }
-void finish(QProcess &ff, const QString &audio, const std::function<bool()> &stale) {
+void finish(QProcess &ff, const std::function<bool(qint64)> &expired) {
     if (!ff.waitForStarted()) throw QStringLiteral("The audio decoder is unavailable.");
     QElapsedTimer clock; clock.start();
-    const int patience=audio.startsWith(QStringLiteral("http://127.0.0.1:")) ? 60000 : 20000;   // a torrent may have to fetch it first
     while (!ff.waitForFinished(100) && ff.state()!=QProcess::NotRunning) {
-        if (stale() || clock.elapsed()>patience) {
+        if (expired(clock.elapsed())) {
             ff.kill(); ff.waitForFinished();
             throw QStringLiteral("Audio decoding stopped.");
         }
@@ -296,11 +296,11 @@ void finish(QProcess &ff, const QString &audio, const std::function<bool()> &sta
 }
 #endif
 // How long a recording runs, in ms, as its header says: nothing is decoded. -1: it doesn't say.
-qint64 lengthOf([[maybe_unused]] const QString &audio, [[maybe_unused]] const std::function<bool()> &stale) {
+qint64 lengthOf([[maybe_unused]] const QString &audio, [[maybe_unused]] const std::function<bool(qint64)> &expired) {
 #ifndef Q_OS_ANDROID
     QProcess ff;
     ff.start(decoder(),{"-hide_banner","-nostdin","-i",audio});   // exits with an error: there is no output
-    finish(ff,audio,stale);
+    finish(ff,expired);
     const auto said=QString::fromUtf8(ff.readAllStandardError());
     static const QRegularExpression duration("Duration: (?:(\\d+):(\\d\\d):(\\d\\d\\.\\d+)|N/A)");
     const auto m=duration.match(said);
@@ -331,13 +331,13 @@ struct Heard {
     QMutex lock;
     QHash<QPair<QString,int>,Passage> passages;
     QHash<QString,qint64> lengths;
-    qint64 length(const QString &audio, const std::function<bool()> &stale) {
+    qint64 length(const QString &audio, const std::function<bool(qint64)> &expired) {
         {
             QMutexLocker held(&lock);
             const auto it=lengths.constFind(audio);
             if (it!=lengths.cend()) return *it;
         }
-        const qint64 ms=lengthOf(audio,stale);
+        const qint64 ms=lengthOf(audio,expired);
         QMutexLocker held(&lock);
         lengths.insert(audio,ms);
         return ms;
@@ -384,6 +384,10 @@ struct Worker {
     std::atomic_bool cancelled{false};
     bool jump=false;                     // pairing in the middle: found by estimate, so its times aren't kept
     int anchor=0;                        // the window that one jump into the file lands on
+#ifndef Q_OS_ANDROID
+    alignment::StreamProgress progress;
+    std::unique_ptr<alignment::NarrationStream> stream;
+#endif
     // Published once, after the worker has validated the saved word index.
     QMap<int,QVector<Cue>> saved;
     std::atomic_uint generation{0};
@@ -402,7 +406,7 @@ struct Worker {
         }
         return cues;
     }
-    Slice window(int start, unsigned ticket) {
+    Slice window(int start, unsigned ticket, int seekAt=-1, bool cached=false) {
         auto stale=[&]{ return cancelled || generation!=ticket; };
         if (stale()) return {};
         Slice result;
@@ -429,18 +433,22 @@ struct Worker {
                     auto cues=readWindow(t);
                     if (!cues.isEmpty() || !QFileInfo(cache+name).size()) saved.insert(t,std::move(cues));
                 }
-                if (saved.contains(start)) {
+                if (seekAt<0 && saved.contains(start)) {
                     result.cues=saved.value(start);
-                    return result;
+#ifndef Q_OS_ANDROID
+                    cached=!heard && streamed(audio);
+#endif
+                    if (!cached) return result;
                 }
             }
             QString path=cache+QString::number(start);
             if (stale()) return {};
-            const int origin=qMax(0,start-2000);
+            int origin=qMax(0,start-2000);
+            bool saveTiming=!jump;
             QVector<Frame> frames;
             if (!heard || !heard->recall(audio,start,frames,result.end)) {
                 std::shared_ptr<Model> model;
-                {
+                if (!cached) {
                     QMutexLocker making(&data->lock);
                     if (!data->model) {
                         auto fresh=std::make_shared<Model>();
@@ -454,30 +462,43 @@ struct Worker {
                 QByteArray pcm=alignment::decodeNarration(audio,origin,start+hop+2000-origin,stale);
                 if (stale()) return {};
 #else
-                result.waiting=streamed(audio);   // a decode that fails may only be waiting for the torrent
-                QProcess ff;
-                // An exact seek reads an MP3 from its beginning, so a torrent would have to fetch all of it
-                // first. Pairing goes to the middle by estimate instead, once, and counts its passages
-                // from there, so that each carries on where the last stopped.
-                const int from=jump ? qMax(0,anchor-2000) : origin;
-                QStringList args{"-v","error","-nostdin"};
-                if (jump) args<<"-fflags"<<"+fastseek";
-                args<<"-ss"<<QString::number(from/1000)<<"-i"<<audio;
-                if (origin>from) args<<"-ss"<<QString::number(origin/1000-from/1000);
-                args<<"-map"<<"0:a:0"<<"-t"<<QString::number((start+hop+2000-origin)/1000)
-                    <<"-ar"<<"16000"<<"-ac"<<"1"<<"-f"<<"f32le"<<"pipe:1";
-                ff.start(decoder(),args);
-                finish(ff,audio,stale);
-                if (ff.exitStatus()!=QProcess::NormalExit || ff.exitCode()!=0)
-                    throw QStringLiteral("Couldn’t decode this recording.");
-                // A stream cut short looks like the end of the recording, but isn't.
-                if (streamed(audio) && ff.readAllStandardError().contains("prematurely"))
-                    throw QStringLiteral("The recording stopped arriving.");
-                QByteArray pcm=ff.readAllStandardOutput();
-                result.waiting=false;
+                QByteArray pcm;
+                if (streamed(audio)) {
+                    result.waiting=true;
+                    const int target=qMax(0,seekAt);
+                    if (!stream || !stream->covers(start) || (seekAt>=start && stream->anchor!=target)) {
+                        // Match the player's seek, even mid-window. Never read
+                        // through the intervening chapters to recover a gap.
+                        const int from = !jump && target < start+hop && start-target <= 4*hop ? target : origin;
+                        stream=std::make_unique<alignment::NarrationStream>(decoder(),audio,from,origin,progress);
+                    }
+                    // A fast seek can land between VBR frames. Those timings
+                    // belong only to this playback, never to a later opening.
+                    saveTiming=saveTiming && !stream->anchor;
+                    pcm=stream->read(origin,start+hop+2000,stale);
+                    if (stale()) { stream.reset(); return {}; }
+                    result.waiting=false;
+                } else {
+                    QProcess ff;
+                    const int from=jump ? qMax(0,anchor-2000) : origin;
+                    QStringList args{"-v","error","-nostdin"};
+                    if (jump) args<<"-fflags"<<"+fastseek";
+                    args<<"-ss"<<QString::number(from/1000)<<"-i"<<audio;
+                    if (origin>from) args<<"-ss"<<QString::number(origin/1000-from/1000);
+                    args<<"-map"<<"0:a:0"<<"-t"<<QString::number((start+hop+2000-origin)/1000)
+                        <<"-ar"<<"16000"<<"-ac"<<"1"<<"-f"<<"f32le"<<"pipe:1";
+                    ff.start(decoder(),args);
+                    finish(ff,[&](qint64 elapsed){ return stale() || elapsed>20000; });
+                    if (ff.exitStatus()!=QProcess::NormalExit || ff.exitCode()!=0)
+                        throw QStringLiteral("Couldn’t decode this recording.");
+                    pcm=ff.readAllStandardOutput();
+                }
 #endif
                 int samples=pcm.size()/4;
                 result.end=samples<(start+hop-origin)*16;
+                // Consume cached passages on the same decoder clock without
+                // running speech recognition on them a second time.
+                if (cached) return result;
                 for (int i=0;i+400<=samples;i+=102400) {
                     if (stale()) return {};
                     int left=qMax(0,i-51200);
@@ -494,7 +515,15 @@ struct Worker {
             }
             if (stale()) return {};
             result.cues=corpus.align(frames,origin,start);
-            if (!jump && !stale()) {     // empty: heard, and not in this book (credits, or another book)
+            // A seek can land across a chapter break or a spoken interlude.
+            // Check the two sides independently with the same lexical tests.
+            // Pairing still requires two consecutive full passages.
+            if (!heard && !saveTiming && result.cues.isEmpty() && frames.size() >= 800) {
+                const int split=int(frames.size()/2);
+                result.cues=corpus.align(frames.first(split),origin,start);
+                result.cues+=corpus.align(frames.sliced(split),origin+split*20,start);
+            }
+            if (saveTiming && !stale()) {     // empty: heard, and not in this book (credits, or another book)
                 QSaveFile file(path);
                 if (file.open(QFile::WriteOnly)) {
                     QDataStream out(&file);
@@ -504,6 +533,9 @@ struct Worker {
             }
         } catch (const QString &message) { result.error=message; }
         catch (...) { result.error=QStringLiteral("Couldn’t prepare Read Along."); }
+#ifndef Q_OS_ANDROID
+        if (result.waiting) stream.reset();
+#endif
         return result;
     }
 };
@@ -518,6 +550,26 @@ struct LiveNarration::State {
     QStringList recording;                  // the files of the recording that paired, if this is one of them
     bool opening=false;                     // it paired by its beginning, so windows holds where the text starts
     int file=0, position=0, painted=-1, last=-1;
+    // The stream decoder follows playback even across cached word timings.
+    // A distant VBR seek establishes a new clock. Old cues remain searchable
+    // for word navigation, but only newly timed passages drive the highlight.
+    int decodedUntil=-1, seekAt=-1;
+    bool currentClock(int t) const {
+        return seekAt<0 || (t>=seekAt/hop*hop && t<decodedUntil);
+    }
+    void alignStream() {
+#ifndef Q_OS_ANDROID
+        if (!streamed(worker->audio)) return;
+        if (decodedUntil<0) decodedUntil=0;
+        // A paused AAC stream can report its first frame at 46 ms. It is
+        // still on the opening clock that pairing or the preview just used.
+        if (position<100 && seekAt<0) return;
+        seekAt=position;
+        decodedUntil=position/hop*hop;
+        last=-1;
+        if (busy) ++worker->generation;
+#endif
+    }
     bool busy=false;
     int active=-1;
     QElapsedTimer wait;
@@ -531,18 +583,20 @@ struct LiveNarration::State {
     bool nearby(int radius) const {
         for (int t=qMax(0,position-radius)/hop*hop; t<=position+radius; t+=hop) {
             auto it=windows.constFind(t);
-            if (it==windows.cend()) continue;
+            if (it==windows.cend() || !currentClock(t)) continue;
             for (const auto &cue : *it)
                 if (qAbs(cue.from-position)<=radius) return true;
         }
         return false;
     }
     void redirect() {
-        if (busy && active!=nextMissing(position/hop*hop)) ++worker->generation;
+        if (decodedUntil>=0 && (position>=decodedUntil || position<decodedUntil-6*hop || position<seekAt))
+            alignStream();
+        else if (busy && active!=nextMissing(position/hop*hop)) ++worker->generation;
         if (upcoming && upcoming->busy) ++upcoming->worker->generation;
     }
     int nextMissing(int start) const {
-        while (windows.contains(start)) start+=hop;
+        while (currentClock(start) && windows.contains(start)) start+=hop;
         return start;
     }
     void cancel() {
@@ -552,11 +606,23 @@ struct LiveNarration::State {
         if (upcoming) upcoming->worker->cancelled=true;
     }
     QMap<int,QVector<Cue>> windows;
-    const Cue *at(int ms) const {
+    bool followsText() const {
+        // Two consecutive passages, the second continuing where the first
+        // stopped. A single passage could be a chance match.
+        for (auto it=windows.cbegin(); it!=windows.cend(); ++it) {
+            if (it->isEmpty()) continue;
+            const auto next=windows.constFind(it.key()+hop);
+            if (next==windows.cend() || next->isEmpty()) continue;
+            const int gap=next->first().word-it->last().word;
+            if (gap>=0 && gap<=60) return true;
+        }
+        return false;
+    }
+    const Cue *at(int ms, bool preview=false) const {
         const Cue *hit=nullptr;
         for (int t=qMax(0,ms/hop*hop-hop); t<=ms; t+=hop) {
             auto it=windows.constFind(t);
-            if (it==windows.cend()) continue;
+            if (it==windows.cend() || (!preview && !currentClock(t))) continue;
             for (const Cue &c : *it) {
                 if (c.from>ms) break;
                 if (ms<c.to+350) hit=&c;
@@ -580,6 +646,17 @@ struct LiveNarration::Race {
     QList<std::shared_ptr<Runner>> runners;
 };
 LiveNarration::LiveNarration(QObject *parent):QObject(parent) { m_pool.setMaxThreadCount(1); m_racers.setMaxThreadCount(3); }
+#ifndef Q_OS_ANDROID
+void LiveNarration::streamProgress(const QString &url) {
+    const auto notify=[&](const std::shared_ptr<State> &s) {
+        if (s && s->worker->audio==url) s->worker->progress.received();
+    };
+    notify(m_state);
+    if (m_state) notify(m_state->upcoming);
+    if (m_race)
+        for (const auto &runner : std::as_const(m_race->runners)) notify(runner->state);
+}
+#endif
 LiveNarration::~LiveNarration() {
     if (m_state) m_state->cancel();
     stopPairing();
@@ -624,7 +701,14 @@ void LiveNarration::listen(const std::shared_ptr<Race> &race,const std::shared_p
         if (slice.start>=0) runner->next=slice.start;      // a retry hears the same passage
         if (!slice.error.isEmpty()) {
             qWarning()<<"Read Along pairing:"<<runner->recording<<slice.error;
-            if (++runner->failures>=3) refuse();
+            // A stalled stream says nothing about the text. Free its race
+            // slot now so another recording can be heard against this EPUB.
+            if (slice.waiting) {
+                s->cancel();
+                race->runners.removeOne(runner);
+                emit pairingUnavailable(runner->recording);
+            }
+            else if (++runner->failures>=3) refuse();
             else QTimer::singleShot(1000,this,[this,race,runner]{ if (race==m_race) listen(race,runner); });
             return;
         }
@@ -632,12 +716,10 @@ void LiveNarration::listen(const std::shared_ptr<Race> &race,const std::shared_p
                <<slice.cues.size()<<"words";
         if (!s->worker->saved.isEmpty()) s->windows.swap(s->worker->saved);
         s->windows.insert(slice.start,slice.cues);
-        // Two passages in a row, the second carrying on where the first stopped. One could be chance.
-        for (auto it=s->windows.cbegin(); it!=s->windows.cend(); ++it) {
-            const auto next=s->windows.constFind(it.key()+hop);
-            if (it->isEmpty() || next==s->windows.cend() || next->isEmpty()) continue;
-            const int gap=next->first().word-it->last().word;
-            if (gap<0 || gap>60) continue;
+#ifndef Q_OS_ANDROID
+        if (s->worker->stream) s->decodedUntil=slice.start+hop;
+#endif
+        if (s->followsText()) {
             race->runners.removeOne(runner);
             stopPairing();
             // The reader takes over what was heard at the beginning. From the middle it starts anew,
@@ -672,10 +754,16 @@ void LiveNarration::listen(const std::shared_ptr<Race> &race,const std::shared_p
         int start=next;
         if (start<0) {
             try {
-                start=middleOf(worker->heard->length(worker->audio,[&]{ return worker->cancelled.load(); }),many);
+                start=middleOf(worker->heard->length(worker->audio,[&](qint64 elapsed) {
+                    if (worker->cancelled.load()) return true;
+#ifndef Q_OS_ANDROID
+                    if (streamed(worker->audio)) return worker->progress.stalled(elapsed);
+#endif
+                    return elapsed>20000;
+                }),many);
                 worker->anchor=start;
                 worker->jump=true;
-            } catch (const QString &message) { slice.error=message; return slice; }
+            } catch (const QString &message) { slice.error=message; slice.waiting=streamed(worker->audio); return slice; }
         }
         slice=worker->window(start,0);
         slice.start=start;
@@ -738,6 +826,7 @@ void LiveNarration::begin(QString book, QString epub, QString audio, int file, q
         s->worker->epub=epub; s->worker->audio=audio;
         s->worker->data=same ? old->worker->data : heard ? won->worker->data : std::make_shared<SessionData>();
     }
+    s->alignStream();
     // A split recording may cut through one spoken word. Keep the stronger
     // cue when the previous file ended with a partial word.
     if (same && prepared && old->last>=0 && !old->windows.isEmpty()) {
@@ -760,6 +849,7 @@ void LiveNarration::prepareNext(QString audio) {
     next->worker->data=s->worker->data;
     next->worker->epub=s->worker->epub;
     next->worker->audio=audio;
+    next->alignStream();
     pump();
 }
 
@@ -781,7 +871,7 @@ void LiveNarration::pump() {
     if (s->busy || !m_error.isEmpty()) return;
     const int previous=m_ahead;
     int base=s->position/hop*hop, next=base, first=-1;
-    while (s->windows.contains(next)) {
+    while (s->currentClock(next) && s->windows.contains(next)) {
         const auto &cues=s->windows.constFind(next).value();
         if (first<0) for (const auto &cue : cues) {
             if (cue.to>s->position) { first=cue.from; break; }
@@ -815,12 +905,15 @@ void LiveNarration::pump() {
     }
     if (m_buffering || previous!=m_ahead) emit changed();
     if (s!=m_state || s->retry.isActive() || s->busy) return;
+    if (s->decodedUntil>=0 && !end)
+        next=qMin(next,qMax(base,s->decodedUntil));
     if (end || (!m_buffering && next-s->position>=65000)) {
         // Speculative work never competes with playback for a second model.
         // Warm at most three windows. A failed preview is retried on activation.
         auto ahead=s->upcoming;
-        if (!ahead || ahead->busy || ahead->last>=0 || ahead->windows.size()>=3) return;
-        schedule(ahead,ahead->nextMissing(0));
+        if (!ahead || ahead->busy || ahead->last>=0) return;
+        const int nextWindow=ahead->decodedUntil>=0 ? ahead->decodedUntil : ahead->nextMissing(0);
+        if (nextWindow < 3*hop) schedule(ahead,nextWindow);
         return;
     }
     schedule(s,next);
@@ -830,21 +923,28 @@ void LiveNarration::schedule(const std::shared_ptr<State>& s,int next) {
     s->busy=true;
     s->active=next;
     const auto ticket=s->worker->generation.load();
+    const bool cached=s->decodedUntil>=0 && s->seekAt<0 && s->windows.contains(next);
     auto *watch=new QFutureWatcher<Slice>(this);
-    connect(watch,&QFutureWatcher<Slice>::finished,this,[this,s,watch,next,ticket]{
+    connect(watch,&QFutureWatcher<Slice>::finished,this,[this,s,watch,next,ticket,cached]{
         watch->deleteLater();
         if (!m_state || (s!=m_state && s!=m_state->upcoming)) return;
         auto slice=watch->result();
         s->busy=false;
-        if (!s->worker->saved.isEmpty()) s->windows.swap(s->worker->saved);
         if (ticket!=s->worker->generation) { pump(); return; }
+        if (!s->worker->saved.isEmpty()) {
+            s->windows.swap(s->worker->saved);
+            // A direct resume can bypass the race. Reuse its exact EPUB and
+            // torrent file's match, but time the new playhead on its own clock.
+            if (s->seekAt>=hop && s->recording.isEmpty() && s->followsText())
+                s->recording={s->worker->audio};
+        }
         if (!slice.error.isEmpty()) {
             if (s!=m_state) { m_state->upcoming.reset(); return; }
             // Keep the initial setup error visible for an unreadable book.
             // Once playing, never latch an error or restart the audio. Retry
             // from the latest position, even if position notifications stop.
-            if (m_buffering && !s->seeking && s->failures>=3 && !slice.waiting) {
-                m_error=slice.error;
+            if (m_buffering && !s->seeking && s->failures >= (slice.waiting ? 1 : 3)) {
+                m_error=slice.waiting ? tr("The audiobook stopped responding. Try another source.") : slice.error;
                 emit changed();
                 return;
             }
@@ -867,11 +967,14 @@ void LiveNarration::schedule(const std::shared_ptr<State>& s,int next) {
             s->resetRetry();
         }
         if (slice.end) s->last=next;
-        s->windows.insert(next,slice.cues);
+        if (s->decodedUntil>=0) s->decodedUntil=next+hop;
+        if (!cached) s->windows.insert(next,slice.cues);
         if (s==m_state && !m_buffering) paint();
         pump();
     });
-    watch->setFuture(QtConcurrent::run(&m_pool,[worker=s->worker,next,ticket]{return worker->window(next,ticket);}));
+    watch->setFuture(QtConcurrent::run(&m_pool,[worker=s->worker,next,ticket,seekAt=s->seekAt,cached]{
+        return worker->window(next,ticket,seekAt,cached);
+    }));
 }
 void LiveNarration::paint() {
     auto s=m_state;
@@ -927,7 +1030,7 @@ void LiveNarration::returnToNarration() {
 }
 void LiveNarration::previewTime(QString book,int file,qint64 ms) {
     auto s=m_state;
-    m_preview={{"timeMs",ms},{"chapter",file},{"synced",bool(s && s->book==book && s->file==file && s->at(ms))}};
+    m_preview={{"timeMs",ms},{"chapter",file},{"synced",bool(s && s->book==book && s->file==file && s->at(ms,true))}};
     emit previewChanged();
 }
 void LiveNarration::commitTime(QString book,int file,qint64 ms) {

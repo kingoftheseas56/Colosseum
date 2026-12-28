@@ -94,7 +94,8 @@ threading.Thread(target=library.serve_forever, daemon=True).start()
 
 with tempfile.TemporaryDirectory() as folder:
     home = Path(folder)
-    files = [("Dune Messiah - Frank Herbert.epub", epub("Messiah")), ("Dune - Frank Herbert.epub", epub("Dune")),
+    files = [("Dune Messiah.pdf", b"%PDF-1.4 exact name but not EPUB"),
+             ("Dune Messiah - Frank Herbert.epub", epub("Messiah")), ("Dune - Frank Herbert.epub", epub("Dune")),
              ("Dune - Frank Herbert.pdf", b"%PDF-1.4 not this one"), ("cover.jpg", random.Random("c").randbytes(30_000))]
     for n, d in files:
         (home / n).write_bytes(d)

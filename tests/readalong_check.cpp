@@ -19,6 +19,10 @@ static int race(QCoreApplication &app,QStringList books,const QStringList &recor
     LiveNarration live(&app);
     QHash<QString,QStringList> files;
     int left=recordings.size();
+    QObject::connect(&live,&LiveNarration::pairingUnavailable,&app,[&](const QString &who){
+        qInfo().noquote()<<timer.elapsed()<<"ms unavailable"<<who;
+        if (!--left) app.exit(5);
+    });
     QObject::connect(&live,&LiveNarration::unpaired,&app,[&](const QString &who){
         qInfo().noquote()<<timer.elapsed()<<"ms refused"<<who;
         if (--left) return;
@@ -30,7 +34,13 @@ static int race(QCoreApplication &app,QStringList books,const QStringList &recor
     QObject::connect(&live,&LiveNarration::paired,&app,[&](const QString &who){
         qInfo().noquote()<<timer.elapsed()<<"ms PAIRED"<<who;
         timer.restart();
-        live.begin("test",epub,files[who].first(),0,0);
+        const int priming=qEnvironmentVariableIntValue("READALONG_CHECK_PRIMING_MS");
+        live.begin("test",epub,files[who].first(),0,priming);
+        if (priming>0 && live.buffering()) {
+            qWarning()<<"a primed player discarded the opening it just matched";
+            app.exit(17);
+            return;
+        }
         if (files[who].size()>1) live.prepareNext(files[who][1]);
     });
     // The voice then plays, so that the highlighting is seen to join it. READALONG_CHECK_SPEED plays faster.
@@ -68,12 +78,13 @@ int main(int argc,char **argv) {
     auto args=app.arguments();
     if (args.value(1)=="race" && args.size()>3) return race(app,args[2].split('|'),args.mid(3));
     if (args.size()<3) {
-        qWarning()<<"readalong_check <epub> <recording> [offset_ms] [seek_ms] [cached|cold|recover|transition]\n"
+        qWarning()<<"readalong_check <epub> <recording> [offset_ms] [seek_ms] [cached|cold|recover|transition|continuous]\n"
                     "readalong_check race <epub[|another copy]> <recording or folder>...";
         return 2;
     }
     QElapsedTimer timer; timer.start();
     const bool recover=args.value(5)=="recover";
+    const bool continuous=args.value(5)=="continuous";
     static std::atomic_bool retryObserved=false;
     QTemporaryDir fixture;
     QString audio=args[2];
@@ -107,8 +118,9 @@ int main(int argc,char **argv) {
     awaitCues.setInterval(100);
     const auto target=args.value(4).toLongLong();
     QObject::connect(&awaitCues,&QTimer::timeout,&app,[&]{
-        if (!recover && live.buffered()>=22) {
+        if (!recover && (continuous ? live.scanned()>=72 : live.buffered()>=22)) {
             awaitCues.stop();
+            count=0;
             checkPaint(target);
         }
     });
@@ -128,7 +140,13 @@ int main(int argc,char **argv) {
         if (++count<=2) qInfo()<<m;
     });
     QObject::connect(&live,&LiveNarration::readyAt,&app,[&](qint64 pos){
-        qInfo()<<"ready"<<pos;
+        qInfo()<<"ready"<<pos<<"scanned"<<live.scanned();
+        if (continuous) {
+            // Cross from cached to newly aligned passages on a single clock.
+            if (holds) { app.exit(16); return; }
+            awaitCues.start();
+            return;
+        }
         if (args.value(5)=="transition") {
             if (!sought) {
                 sought=true;

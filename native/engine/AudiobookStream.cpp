@@ -20,6 +20,7 @@
 
 namespace {
 constexpr int kPatienceMs = 40000;     // no list of files by then: nobody is sharing this torrent
+constexpr int kPairingMs = 15000;      // give other candidates a turn when this one hasn't answered
 constexpr int kKept = 200;
 }
 
@@ -40,16 +41,23 @@ AudiobookStream::AudiobookStream(StreamServer *stream, const QString &store, QOb
     m_patience.setSingleShot(true);
     m_patience.setInterval(kPatienceMs);
     connect(&m_retry, &QTimer::timeout, this, &AudiobookStream::ask);
+    connect(m_stream, &StreamServer::readyChanged, this, [this] {
+        if (!m_stream->ready()) m_found.clear();
+    });
     connect(&m_patience, &QTimer::timeout, this, [this] { fail(tr("Nobody is sharing this audiobook right now.")); });
     connect(m_stream, &StreamServer::torrentManifestReady, this,
             [this](const QString &token, const QString &hash, const QVariantList &files) {
         if (const auto key = m_finding.take(token); !key.isEmpty()) {
+            // Only the parsed manifest is needed. Holding a completed request
+            // would eventually exhaust the shared server's 32 request slots.
+            m_stream->cancelRequest(token);
             const auto audio = audioFiles(files);
+            if (!audio.isEmpty()) m_found.insert(key, {hash, audio});
             QStringList names;
             for (const auto &file : audio) names.append(file.path);
             emit found(key, addresses(hash, audio), names);
         }
-        if (!m_token.isEmpty() && token == m_token) choose(files);
+        if (!m_token.isEmpty() && token == m_token) choose(audioFiles(files));
     });
     connect(m_stream, &StreamServer::torrentRequestError, this, [this](const QString &token, const QString &message) {
         if (const auto key = m_finding.take(token); !key.isEmpty()) emit found(key, {}, {});
@@ -100,6 +108,7 @@ bool AudiobookStream::remember(const QVariantMap &request)
 void AudiobookStream::forget(const QString &recordingKey)
 {
     close(recordingKey);
+    m_found.remove(recordingKey);
     if (m_known.remove(recordingKey)) save();
 }
 
@@ -122,6 +131,17 @@ void AudiobookStream::open(const QString &recordingKey)
     m_key = recordingKey;
     m_hash = m_known.value(recordingKey).value(QStringLiteral("infoHash")).toString();
     m_patience.start();
+    // Pairing already opened this torrent and proved its bytes. Keep the
+    // asynchronous ready/close contract without another metadata round trip.
+    if (m_found.contains(m_key)) {
+        QMetaObject::invokeMethod(this, [this, run = m_run] {
+            if (run != m_run || m_key.isEmpty()) return;
+            auto match = m_found.take(m_key);
+            if (m_stream->ready() && match.hash == m_hash) choose(std::move(match.files));
+            else ask();
+        }, Qt::QueuedConnection);
+        return;
+    }
     ask();
 }
 
@@ -131,7 +151,7 @@ void AudiobookStream::close(const QString &recordingKey)
     m_retry.stop();
     m_patience.stop();
     if (!m_token.isEmpty()) m_stream->cancelRequest(std::exchange(m_token, {}));
-    if (!m_files.isEmpty()) m_stream->queueFiles(m_hash, {});
+    if (!m_files.isEmpty()) m_stream->queueFiles(m_hash, {}, true);
     m_files.clear();
     m_key.clear();
     m_hash.clear();
@@ -144,9 +164,9 @@ void AudiobookStream::ask()
         m_known.value(m_key).value(QStringLiteral("trackers")).toStringList()));
 }
 
-void AudiobookStream::choose(const QVariantList &manifest)
+void AudiobookStream::choose(QList<File> files)
 {
-    m_files = audioFiles(manifest);
+    m_files = std::move(files);
     if (m_files.isEmpty()) { fail(tr("This source has no audio files.")); return; }
     m_retry.stop();
     m_patience.stop();
@@ -170,22 +190,35 @@ void AudiobookStream::fail(const QString &reason)
 void AudiobookStream::find(const QVariantMap &request)
 {
     const auto hash = request.value(QStringLiteral("infoHash")).toString().trimmed().toLower();
-    const auto token = QStringLiteral("pairing-") + hash;
+    const auto token = QStringLiteral("pairing-%1").arg(++m_search);
     m_finding.insert(token, request.value(QStringLiteral("recordingKey")).toString());
+    QTimer::singleShot(kPairingMs, this, [this, token] {
+        if (const auto key = m_finding.take(token); !key.isEmpty()) {
+            m_stream->cancelRequest(token);
+            emit found(key, {}, {});
+        }
+    });
     m_stream->requestMagnetManifest(token, hash,
         BookTorrentMagnet::buildMagnet(hash, request.value(QStringLiteral("trackers")).toStringList()));
 }
 
-void AudiobookStream::stopFinding()
+void AudiobookStream::stopFinding(const QString &winner)
 {
     for (const auto &token : std::exchange(m_finding, {}).keys()) m_stream->cancelRequest(token);
+    auto match = m_found.take(winner);
+    m_found.clear();
+    if (!match.files.isEmpty()) m_found.insert(winner, std::move(match));
 }
 
 QStringList AudiobookStream::addresses(const QString &hash, const QList<File> &files) const
 {
     QStringList out;
-    for (const auto &file : files) out.append(m_stream->streamUrl(hash, file.index));
-    return out.contains(QString()) ? QStringList() : out;      // the engine is not up
+    for (const auto &file : files) {
+        const auto url = m_stream->streamUrl(hash, file.index);
+        if (url.isEmpty()) return {};
+        out.append(url + QStringLiteral("?audiobook=1"));
+    }
+    return out;
 }
 
 QStringList AudiobookStream::files(const QString &recordingKey) const
@@ -201,7 +234,7 @@ QStringList AudiobookStream::names(const QString &recordingKey) const
 void AudiobookStream::playing(const QString &recordingKey, int index)
 {
     if (recordingKey != m_key || index < 0 || index >= m_files.size()) return;
-    m_stream->queueFiles(m_hash, index + 1 < m_files.size() ? QList<int>{m_files[index + 1].index} : QList<int>{});
+    m_stream->queueFiles(m_hash, index + 1 < m_files.size() ? QList<int>{m_files[index + 1].index} : QList<int>{}, true);
 }
 
 void AudiobookStream::save()

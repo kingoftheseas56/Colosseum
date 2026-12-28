@@ -37,6 +37,39 @@ Item {
     property bool connecting: false
     readonly property bool waiting: session.streamed && !session.loadError && !session.completed
         && (session.connecting || !session.fileReady || (!mpv.pause && mpv.cacheBufferingState < 100))
+    // Metadata has its own deadline in AudiobookStream. After that, bound a
+    // silent open or a stalled playhead, even when mpv keeps reconnecting.
+    Timer {
+        id: streamDeadline
+        interval: 5000
+        repeat: true
+        property int quietMs: 0
+        property int waitingMs: 0
+        function reset() { quietMs = 0; waitingMs = 0 }
+        onRunningChanged: reset()
+        running: session.streamed && session.ready && !session.connecting && !session.completed
+            && !session.loadError && (!session.syncPositionReady || !mpv.pause || session.resumeSeekTarget >= 0)
+        onTriggered: {
+            quietMs += interval
+            waitingMs += interval
+            if (quietMs < 25000 && waitingMs < 60000) return
+            session.loadError = qsTr("The audiobook stopped responding. Try again or choose another source.")
+            session.recordProgress()
+            session.fileReady = false
+            mpv.pause = true
+            mpv.stopPlayback()
+            AudiobookStreams.close(session.activePairKey)
+        }
+    }
+    onCurrentIndexChanged: streamDeadline.reset()
+    onConfirmedPositionChanged: streamDeadline.reset()
+    Connections {
+        target: typeof Stream !== "undefined" ? Stream : null
+        function onAudiobookProgress(url) {
+            if (streamDeadline.running && url === session.files[session.currentIndex])
+                streamDeadline.quietMs = 0
+        }
+    }
     // ready keeps the selected book available to reader controls; completed means
     // its final file has unloaded and Play must explicitly load a fresh session.
     property bool completed: false

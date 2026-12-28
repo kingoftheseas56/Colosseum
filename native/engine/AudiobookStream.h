@@ -41,8 +41,8 @@ public:
     // remembering or opening anything. No files means that nobody shares it right now. `names` are the
     // files' own paths in the torrent.
     Q_INVOKABLE void find(const QVariantMap &request);
-    Q_INVOKABLE void stopFinding();
-    // Which file is playing: the engine then fetches the next one behind it.
+    Q_INVOKABLE void stopFinding(const QString &winner = {});
+    // While this file plays the engine can fetch the opening of the next one.
     Q_INVOKABLE void playing(const QString &recordingKey, int index);
 
     struct File { int index = 0; QString path; };
@@ -57,7 +57,7 @@ signals:
 private:
     QStringList addresses(const QString &hash, const QList<File> &files) const;
     void ask();
-    void choose(const QVariantList &manifest);
+    void choose(QList<File> files);
     void fail(const QString &reason);
     void save();
 
@@ -65,6 +65,9 @@ private:
     QString m_store;
     QHash<QString, QVariantMap> m_known;
     QHash<QString, QString> m_finding;       // request → recording
+    struct Candidate { QString hash; QList<File> files; };
+    QHash<QString, Candidate> m_found;        // active pairing only, then the winner until open()
+    quint64 m_search = 0;
     int m_revision = 0;
     QTimer m_retry, m_patience;
     QString m_key, m_hash, m_token;

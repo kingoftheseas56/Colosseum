@@ -65,6 +65,11 @@ QtObject {
         if (other) out[key] = true
         Qt.callLater(next)
     }
+    function unavailable(key) {
+        if (!running[key]) return
+        silent[key] = (silent[key] || 0) + 1
+        drop(key, false)
+    }
     onRecordingsChanged: if (book) Qt.callLater(next)
     onSearchingChanged: if (book) Qt.callLater(next)
 
@@ -73,10 +78,7 @@ QtObject {
         ignoreUnknownSignals: true
         function onFound(key, files, names) {
             if (!race.running[key]) return
-            if (!files.length) {
-                race.silent[key] = (race.silent[key] || 0) + 1
-                race.drop(key, false)
-            }
+            if (!files.length) race.unavailable(key)
             else if (names?.length && Array.from(names).every(name => race.isOther(name))) race.drop(key, true)
             else race.narration.pair(race.book, key, files)
         }
@@ -84,13 +86,18 @@ QtObject {
     property Connections hearing: Connections {
         target: race.narration
         ignoreUnknownSignals: true
-        function onUnpaired(key) { race.heard = true; race.drop(key, true) }
+        function onPairingUnavailable(key) { race.unavailable(key) }
+        function onUnpaired(key) {
+            if (!race.running[key]) return
+            race.heard = true
+            race.drop(key, true)
+        }
         function onPaired(key) {
             const won = race.running[key]
             if (!won) return
             race.book = ""                           // the winner's timing stays for the reader
             race.running = {}
-            if (race.streams) race.streams.stopFinding()
+            if (race.streams) race.streams.stopFinding(key)
             race.paired(won)
         }
     }
