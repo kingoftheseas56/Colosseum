@@ -24,6 +24,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -150,6 +151,57 @@ public:
     Q_INVOKABLE bool groupBrowserTabs(const QStringList &ids, const QString &group, int color, const QString &window = {}) {
         if (!window.isEmpty() && !window.startsWith(QStringLiteral("desktop:"))) return false;
         return organizeTabs(ids, -1, true, group, color, window.isEmpty() ? QStringLiteral("embedded") : window);
+    }
+    // The anchor picks the strip, not the membership. Read current URLs and
+    // publish all groups together without moving tabs or waking their pages.
+    Q_INVOKABLE int groupBrowserTabsBySite(const QString &anchor, const QString &window = {}) {
+        if (!window.isEmpty() && !window.startsWith("desktop:")) return -1;
+        const auto host = window.isEmpty() ? QStringLiteral("embedded") : window;
+        const auto record = get(anchor);
+        const auto target = record.value("target").toMap();
+        if (!movableBrowser(record) || record.value("browserIdentity").toMap().value("hostId") != host
+            || target.value("providerId") != "browser") return -1;
+
+        QHash<QString, QList<int>> sites;
+        QStringList order;
+        QSet<QString> reserved;
+        for (int i = 0; i < m_sessions.size(); ++i) {
+            const auto row = m_sessions.at(i).toMap();
+            const auto tab = row.value("target").toMap();
+            if (row.value("browserIdentity").toMap().value("hostId") != host
+                || tab.value("workspace").toString() != target.value("workspace").toString()
+                || tab.value("privateBrowsing").toBool() != target.value("privateBrowsing").toBool()) continue;
+            const auto group = tab.value("tabGroup").toString();
+            if (!group.isEmpty()) { reserved.insert(group.toLower()); continue; }
+            if (!movableBrowser(row) || tab.value("providerId") != "browser" || tab.value("pinned").toBool()) continue;
+            const auto address = tab.value("url");
+            const QUrl url(address.toString());
+            const auto site = url.host(QUrl::FullyEncoded);
+            if (site.isEmpty() || !url.userInfo().isEmpty() || cleanBrowserUrl(address).isEmpty()) continue;
+            if (!sites.contains(site)) order.append(site);
+            sites[site].append(i);
+        }
+        int count = 0;
+        for (const auto &site : order) {
+            const auto &indexes = sites[site];
+            if (indexes.size() < 2) continue;
+            auto name = site.left(64);
+            for (int n = 2; reserved.contains(name); ++n) {
+                const auto suffix = QStringLiteral(" (%1)").arg(n);
+                name = site.left(64 - suffix.size()) + suffix;
+            }
+            reserved.insert(name);
+            for (const int index : indexes) {
+                auto row = m_sessions.at(index).toMap();
+                auto tab = row.value("target").toMap();
+                setTabGroup(tab, name, count % 8 + 1);
+                row.insert("target", tab);
+                m_sessions[index] = row;
+            }
+            ++count;
+        }
+        if (count) bump();
+        return count;
     }
 
     Q_INVOKABLE QString browserWorkspaceName(const QString &value) const {
@@ -953,6 +1005,11 @@ private:
         }
         return indexes;
     }
+    static void setTabGroup(QVariantMap &tab, const QString &group, int color) {
+        tab.insert(QStringLiteral("tabGroup"), group);
+        if (!group.isEmpty() && color > 0 && color <= 8) tab.insert(QStringLiteral("tabGroupColor"), color);
+        else tab.remove(QStringLiteral("tabGroupColor"));
+    }
     bool organizeTabs(const QStringList &ids, int pin, bool setGroup, const QString &name, int color, const QString &host) {
         if (name.size() > 64 || color < -1 || color > 8) return false;
         const auto indexes = tabSelection(ids, host);
@@ -982,11 +1039,7 @@ private:
             auto row = m_sessions.at(index).toMap();
             auto tab = row.value(QStringLiteral("target")).toMap();
             if (pin >= 0) tab.insert(QStringLiteral("pinned"), pin != 0);
-            if (setGroup) {
-                tab.insert(QStringLiteral("tabGroup"), group);
-                if (!group.isEmpty() && color > 0 && color <= 8) tab.insert(QStringLiteral("tabGroupColor"), color);
-                else tab.remove(QStringLiteral("tabGroupColor"));
-            }
+            if (setGroup) setTabGroup(tab, group, color);
             if (tab == row.value(QStringLiteral("target")).toMap()) continue;
             row.insert(QStringLiteral("target"), tab);
             m_sessions[index] = row;

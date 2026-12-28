@@ -153,11 +153,28 @@ Dialog {
     contentItem: ColumnLayout {
         id: body
         spacing: 12
-        Caption {
-            text: panel.rows.length === 1 ? "1 tab selected" : panel.rows.length + " tabs selected"
-            font.family: theme.display
-            font.pixelSize: 26
-            color: theme.ink
+        RowLayout {
+            Layout.fillWidth: true
+            Caption {
+                text: panel.rows.length === 1 ? "1 tab selected" : panel.rows.length + " tabs selected"
+                font.family: theme.display
+                font.pixelSize: 26
+                color: theme.ink
+            }
+            Action {
+                objectName: "feriaGroupTabsBySite"
+                text: "Group all by site"
+                visible: panel.activeRow?.target.providerId === "browser"
+                Accessible.description: "Group all unpinned, ungrouped tabs in this window and workspace by host"
+                ToolTip.visible: hovered || visualFocus
+                ToolTip.text: Accessible.description
+                onClicked: {
+                    if (!panel.active) return
+                    const count = panel.deck.sessions.groupBrowserTabsBySite(panel.anchorId, panel.strip.windowId)
+                    panel.finish(count >= 0, count > 0 ? (count === 1 ? "Created 1 group" : "Created " + count + " groups")
+                        : "No matching ungrouped tabs in this window and workspace.")
+                }
+            }
         }
         Caption { text: "Ctrl-click to add or remove a tab. Shift-click to select a range." }
         RowLayout {

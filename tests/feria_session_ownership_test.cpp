@@ -43,6 +43,66 @@ private slots:
         QVERIFY(sessions.metaObject()->indexOfMethod("openBrowser(QVariantMap,bool,bool)") >= 0);
         QVERIFY(sessions.metaObject()->indexOfMethod("openBrowser(QVariantMap,bool)") >= 0);
     }
+    void groupTabsBySiteRespectsStripAndExistingGroups() {
+        SessionStore sessions;
+        sessions.setBrowserProfile("fixture");
+        const auto open = [&](const QString &url, QVariantMap tab = {}) {
+            tab.insert("url", url);
+            if (!tab.contains("providerId")) tab.insert("providerId", "browser");
+            return sessions.openBrowser(tab, true, false, false);
+        };
+        const auto target = [&](const QString &id) { return sessions.get(id).value("target").toMap(); };
+        const QString url = "https://one.example/a";
+        const auto a = open(url);
+        const auto b = open("https://two.example/b");
+        const auto c = open("http://ONE.example:8080/c");
+        const auto d = open("https://two.example/d");
+        QVERIFY(!open(url, {{"tabGroup", "One.example"}, {"tabGroupColor", 6}}).isEmpty());
+        QVERIFY(!open(url, {{"pinned", true}}).isEmpty());
+        QVERIFY(!open("https://sub.one.example/").isEmpty());
+        const auto service = open(url, {{"providerId", "youtube"}});
+        QVERIFY(!open(url, {{"workspace", "Research"}}).isEmpty());
+        QVERIFY(!open("https://one.example/sign-in").isEmpty());
+        const auto pending = open(url);
+        QVERIFY(!sessions.beginBrowserClose(sessions.browserIdentity(pending)).isEmpty());
+        const auto hidden = open(url, {{"privateBrowsing", true}});
+        const auto hiddenPeer = open(url, {{"privateBrowsing", true}});
+        const auto detached = open(url), peer = open(url);
+        for (const auto &id : {detached, peer})
+            QVERIFY(!sessions.setBrowserHost(sessions.browserIdentity(id), "desktop:2").isEmpty());
+        sessions.switchTo(c);
+        const auto before = sessions.browsers();
+        const auto revision = sessions.revision();
+        QCOMPARE(sessions.groupBrowserTabsBySite(a, "desktop:2"), -1);
+        QCOMPARE(sessions.groupBrowserTabsBySite(service), -1);
+        QCOMPARE(sessions.groupBrowserTabsBySite(a), 2);
+        QCOMPARE(sessions.revision(), revision + 1);
+        QCOMPARE(sessions.activeId(), c);
+        const auto after = sessions.browsers();
+        QCOMPARE(after.size(), before.size());
+        for (int i = 0; i < after.size(); ++i) {
+            const auto id = before[i].toMap().value("id").toString();
+            QCOMPARE(after[i].toMap().value("id").toString(), id);
+            if (id != a && id != b && id != c && id != d) QCOMPARE(after[i], before[i]);
+        }
+        for (const auto &id : {a, c}) {
+            QCOMPARE(target(id).value("tabGroup").toString(), QStringLiteral("one.example (2)"));
+            QCOMPARE(target(id).value("tabGroupColor").toInt(), 1);
+        }
+        for (const auto &id : {b, d}) {
+            QCOMPARE(target(id).value("tabGroup").toString(), QStringLiteral("two.example"));
+            QCOMPARE(target(id).value("tabGroupColor").toInt(), 2);
+        }
+        QCOMPARE(sessions.groupBrowserTabsBySite(a), 0);
+        QCOMPARE(sessions.revision(), revision + 1);
+        QCOMPARE(sessions.groupBrowserTabsBySite(hidden), 1);
+        QCOMPARE(target(hiddenPeer).value("tabGroup").toString(), QStringLiteral("one.example"));
+        QCOMPARE(sessions.groupBrowserTabsBySite(detached, "desktop:2"), 1);
+        QCOMPARE(target(peer).value("tabGroup").toString(), QStringLiteral("one.example"));
+        QCOMPARE(sessions.activeId(), c);
+        sessions.setBrowserProfile("another");
+        QCOMPARE(sessions.groupBrowserTabsBySite(a), -1);
+    }
     void desktopSelectionPreservesMainTab() {
         SessionStore sessions;
         sessions.setBrowserProfile(QStringLiteral("fixture"));

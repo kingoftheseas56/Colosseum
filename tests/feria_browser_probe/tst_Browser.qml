@@ -790,6 +790,40 @@ Item {
             compare(Sessions.browsers().length, 4)
             compare(FeriaAccount.browserBookmarks.length, 2)
         }
+        function test_groupAllBySite() {
+            webPage("/first-page")
+            const a = Sessions.activeId
+            const b = deck.openWebTab(false, true, FixtureUrl + "/another")
+            const manual = deck.openWebTab(false, true, FixtureUrl + "/manual")
+            verify(Sessions.organizeBrowser(manual, false, "Manual"))
+            const pin = deck.openWebTab(false, true, FixtureUrl + "/pinned")
+            verify(Sessions.organizeBrowser(pin, true, ""))
+            const other = deck.openWebTab(false, true, FixtureUrl.replace("127.0.0.1", "localhost") + "/other")
+            tryCompare(Sessions, "activeId", other)
+            tryVerify(() => deck.activeBrowser?.documentReady && !deck.activeBrowser.loading, 15000)
+            const page = deck.activeBrowser
+            const order = Sessions.browsers().map(row => row.id)
+            resize(640, 480)
+            const panel = actionPanel()
+            panel.openFor(a)
+            tryCompare(panel, "opened", true)
+            compare(panel.rows.length, 1)
+            const group = pickedTool("GroupTabsBySite")
+            waitForRendering(stage)
+            verify(group.mapToItem(stage, group.width, 0).x <= stage.width)
+            shot("group-site-small")
+            group.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            tryCompare(panel, "visible", false)
+            compare(Sessions.get(a).target.tabGroup, "127.0.0.1")
+            compare(Sessions.get(b).target.tabGroup, "127.0.0.1")
+            compare(Sessions.get(manual).target.tabGroup, "Manual")
+            verify(!Sessions.get(pin).target.tabGroup)
+            verify(!Sessions.get(other).target.tabGroup)
+            compare(Sessions.browsers().map(row => row.id), order)
+            compare(Sessions.activeId, other)
+            compare(deck.activeBrowser, page)
+        }
         function test_selectBySiteAndKeyboard() {
             const first = webPage("/first")
             const a = Sessions.activeId
