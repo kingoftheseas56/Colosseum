@@ -97,6 +97,18 @@ class PageDomainsTest(unittest.TestCase):
         self.assertIn({"kind": "ctest", "selector": "colosseum.qttest.local_downloads_projection"}, downloads["verification"])
         self.assertIn({"kind": "journey", "selector": "tests/lanista_scenarios/keyboard_universe_utilities_completion.json"}, downloads["verification"])
 
+    def test_native_epub_owners_are_discoverable_without_source_paths(self) -> None:
+        for task in ("Reader 4", "Read Along", "PlutoBook"):
+            with self.subTest(task=task):
+                domain = context_for_task(ROOT, str(MAP), task)["domains"][0]
+                self.assertEqual(domain["id"], "page-book-reader")
+                owners = {owner["path"] for owner in domain["owners"]}
+                self.assertIn("native/reader4/ReaderPlugin.cpp", owners)
+                self.assertIn("native/alignment/PlutoPaper.cpp", owners)
+                self.assertIn("qml/reader2/PlutoSurface.qml", owners)
+        audio = context_for_task(ROOT, str(MAP), "Read Along audio session")
+        self.assertEqual(audio["domains"][0]["id"], "page-audiobook-session")
+
     def test_current_v117_architecture_and_probe_domains(self) -> None:
         self.assertNotIn("webui", self.domains)
         scopes = self.doc["repo_basis"]["semantic_worktree"]["watch_scopes"]

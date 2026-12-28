@@ -349,6 +349,11 @@ class ProofReportTests(unittest.TestCase):
                                          capture_output=True, timeout=30)
                     self.assertEqual(cli.returncode, 0 if level == "static" else 2)
                     expected = json.loads(cli.stdout)
+                    self.assertNotIn("_bridge", expected)
+                    expected["_bridge"] = {
+                        "server": "colosseum-agent-bridge", "transport": "stdio",
+                        "readOnly": False, "executionAllowed": True,
+                    }
                     default = await client.call_tool("colosseum_completion", {"run_id": receipt["runId"]})
                     result = await client.call_tool("colosseum_completion",
                                                     {"run_id": receipt["runId"], "proof": True})
