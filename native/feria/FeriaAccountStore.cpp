@@ -230,6 +230,7 @@ void copyStartupWindow(const QVariantMap &source, QVariantMap &row) {
     row.insert("windowRect", bounds);
 }
 
+constexpr int maxBrowserTabs = 50;
 QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
     QVariantList rows;
     QSet<QString> ids;
@@ -281,7 +282,7 @@ QVariantList validatedBrowserDescriptors(const QVariantList &descriptors) {
         if (ids.contains(id)) continue;
         ids.insert(id); row.insert("restoreId", id);
         rows.append(row);
-        if (rows.size() == 50) break;
+        if (rows.size() == maxBrowserTabs) break;
     }
     return rows;
 }
@@ -1143,14 +1144,16 @@ bool FeriaAccountStore::captureBrowserRestoreOffers() {
         QJsonDocument::fromVariant(tabs).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
     m_restoreCaptured = true; // changed() can synchronously re-enter this method.
     if (m_state.value("browserRestoreSnapshotDigest").toString() == digest) return true;
+    // Continue resolves the latest snapshot by ID from these offers. Keep it
+    // intact in tab order, evicting only the oldest unrelated offers.
+    QSet<QString> currentIds;
+    for (const auto &value : tabs) currentIds.insert(value.toMap().value("restoreId").toString());
     auto offers = browserRestoreOffers();
-    for (const auto &value : tabs) {
-        const auto id = value.toMap().value("restoreId").toString();
-        qsizetype index = 0;
-        while (index < offers.size() && offers[index].toMap().value("restoreId").toString() != id) ++index;
-        if (index < offers.size()) offers[index] = value;
-        else if (offers.size() < 50) offers.append(value);
-    }
+    offers.removeIf([&](const QVariant &row) {
+        return currentIds.contains(row.toMap().value("restoreId").toString());
+    });
+    offers.append(tabs);
+    while (offers.size() > maxBrowserTabs) offers.removeFirst();
     auto state = m_state;
     state.insert("browserTabs", tabs); // Persist the IDs assigned to legacy descriptors on read.
     state.insert("browserRestoreOffers", offers);

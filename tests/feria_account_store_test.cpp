@@ -462,6 +462,39 @@ int main(int argc, char **argv) {
     regression(capture(newerRecovery) && newerRecovery.property("browserRestoreOffers").toList().size() == 1
         && newerRecovery.property("browserRestoreOffers").toList().first().toMap().value("restoreId") == "second",
         "Returning A to B to A captures A's newly changed snapshot");
+    for (int pendingCount : {49, 50}) {
+        const auto path = temp.filePath(QString("restore-cap-%1.json").arg(pendingCount));
+        FeriaAccountStore seed;
+        seed.setStoragePath(path);
+        QVariantList pending;
+        for (int i = 0; i < pendingCount; ++i)
+            pending.append(QVariantMap{{"providerId", "browser"}, {"url", "https://example.org/same"},
+                                       {"restoreId", QString("pending-%1").arg(i)}});
+        auto updated = pending[46].toMap();
+        updated.insert("resumeOnOpen", true);
+        updated.insert("restoreWindow", 2);
+        updated.insert("windowSelected", true);
+        auto fresh = updated;
+        fresh.insert("restoreId", "fresh");
+        fresh.remove("windowSelected");
+        auto hidden = fresh;
+        hidden.insert("restoreId", "private");
+        hidden.insert("privateBrowsing", true);
+        check(seed.saveBrowserRestoreOffers(pending) && seed.saveBrowserTabs({fresh, hidden, updated}),
+              "Seed a crowded restore list and a changed window with duplicate URLs");
+        FeriaAccountStore reopened;
+        reopened.setStoragePath(path);
+        check(reopened.captureBrowserRestoreOffers(), "Capture the latest snapshot at capacity");
+        pending.removeAt(46);
+        if (pendingCount == 50) pending.removeFirst();
+        regression(reopened.browserRestoreOffers() == pending + QVariantList{fresh, updated},
+                   "Keep latest window order and selection, displacing only the oldest excess offer");
+        check(reopened.saveBrowserRestoreOffers({}), "Dismiss a crowded restore list");
+        FeriaAccountStore dismissed;
+        dismissed.setStoragePath(path);
+        regression(dismissed.captureBrowserRestoreOffers() && dismissed.browserRestoreOffers().isEmpty(),
+                   "Restart must not resurrect a dismissed snapshot after eviction");
+    }
     const auto validationPath = temp.filePath("browser-validation.json");
     QFile validationFile(validationPath);
     auto privateOffer = firstOffer; privateOffer.insert("privateBrowsing", true);

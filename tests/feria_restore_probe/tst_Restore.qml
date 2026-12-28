@@ -178,6 +178,23 @@ Item {
             compare(Sessions.activeId, main.sessionId)
             verify(!FeriaAccount.browserHistory.some(row => row.url === FixtureUrl + "/unopened"))
         }
+        function test_continueWithFullRestoreList() {
+            verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
+            const pending = []
+            for (let i = 0; i < 50; ++i) pending.push(eligible("/old-" + i))
+            verify(FeriaAccount.saveBrowserRestoreOffers(pending))
+            create([eligible("/first"), eligible("/focus", true)])
+            compare(scene.deck.restorableTabCount, 50)
+            compare(Sessions.browsers().length, 0)
+            verify(scene.deck.launchBrowser())
+            compare(Sessions.browsers().length, 2)
+            compare(Sessions.get(Sessions.activeId).target.url, FixtureUrl + "/focus")
+            verify(!restoredEntry("first").browser)
+            tryCompare(scene.deck, "restorableTabCount", 49, 15000)
+            compare(FeriaAccount.browserHistory.length, 1)
+            verify(scene.deck.restoreSource.some(row => row.url === FixtureUrl + "/first"))
+            verify(!scene.deck.restoreSource.some(row => row.url === FixtureUrl + "/focus"))
+        }
         function test_explicitLaunchLoadsSelectedPageOnly() {
             verify(FeriaAccount.setBrowserPreference("browserStartup", "continue"))
             verify(FeriaAccount.saveBrowserRestoreOffers([eligible("/old-failed")]))
