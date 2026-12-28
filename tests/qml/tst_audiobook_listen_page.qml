@@ -180,7 +180,11 @@ TestCase {
         compare(requests, ["minimize", "fullscreen", "quit"])
 
         page.androidHost = true
-        verify(!controls.visible)
+        verify(controls.visible)
+        verify(!find("audiobookListenWindowFullscreen").visible)
+        mouseClick(find("audiobookListenWindowMinimize"))
+        mouseClick(find("audiobookListenWindowQuit"))
+        compare(requests, ["minimize", "fullscreen", "quit", "minimize", "quit"])
     }
 
     function test_playerBarOwnsPlaybackAndSaveStillWorks() {

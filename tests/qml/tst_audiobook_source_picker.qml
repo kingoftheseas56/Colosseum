@@ -123,8 +123,9 @@ TestCase {
     function test_provider_status_and_back() {
         const page = make([])
         compare(visual(page, "audiobookSourcesStatus_abb").text, "No matches found")
-        compare(visual(page, "audiobookSourcesStatus_tankorent").text, "Disabled in Extensions")
+        compare(visual(page, "audiobookSourcesStatus_tankorent").text, "Source unavailable")
         const extensions = visual(page, "audiobookSourcesExtensions")
+        compare(extensions.text, "Configure Tankorent")
         let extensionsOpened = 0
         page.extensionsRequested.connect(() => ++extensionsOpened)
         mouseClick(extensions)

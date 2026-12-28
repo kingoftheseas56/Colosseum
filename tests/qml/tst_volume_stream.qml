@@ -1,6 +1,7 @@
 // The manga page playing a volume it does not have: Cinematic, a picked source, and the ways out of it.
 import QtQuick
 import QtTest
+import QtCore
 import "../../qml" as App
 
 TestCase {
@@ -66,18 +67,33 @@ TestCase {
         readonly property bool tankorentMangaEnabled: true
         function installed() { return [{ id: "colosseum.well.indexers", enabled: true }] }
     }
-    Component { id: series; App.MangaSeries { malCatalogRef: mal; tankobanCatalogRef: catalogue; tankobanVolumesRef: service; volumeStreamRef: river } }
+    Settings {
+        id: choices
+        location: Qt.resolvedUrl("../../native/build-msvc/tst_volume_stream.ini")
+        category: "tankoban"
+    }
+    Component {
+        id: series
+        App.MangaSeries {
+            malCatalogRef: mal
+            tankobanCatalogRef: catalogue
+            tankobanVolumesRef: service
+            volumeStreamRef: river
+            sourcesPage.settingsLocation: choices.location
+        }
+    }
 
     function volume(n) { return "tankoban:mal:1:volume:" + n }
     function open() {
         service.states = {}; service.downloads = []; river.log = []; river.known = {}; river.pack = []; river.pages = 200
+        // A colour change invalidates previously selected releases. Set the
+        // starting preferences before the page reads them, away from player.ini.
+        choices.setValue("smartPick", false)
+        choices.setValue("colour", false)
+        choices.setValue("misnumbered", "")
         const page = createTemporaryObject(series, test, { width: 1280, height: 720 })
         page.sourcesPage.extensionsRef = extensions
         page.sourcesPage.service = service
-        page.sourcesPage.settingsLocation = Qt.resolvedUrl("../../native/build-msvc/tst_volume_stream.ini")
-        page.sourcesPage.smartPick = false
-        page.sourcesPage.colour = false
-        page.sourcesPage.misnumbered = []
         page.sourcesPage.seriesVolumes = 100
         page.malId = "1"
         page.seriesTitle = "One Piece"
