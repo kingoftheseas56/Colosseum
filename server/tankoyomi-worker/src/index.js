@@ -14,6 +14,9 @@ import sushiscanFr from '../../../extensions/tankoyomi/languages/fr/sushiscan-fr
 import lelscanVf from '../../../extensions/tankoyomi/languages/fr/lelscan-vf.js';
 import lelmanga from '../../../extensions/tankoyomi/languages/fr/lelmanga.js';
 import mangamoins from '../../../extensions/tankoyomi/languages/fr/mangamoins.js';
+import mangaskai from '../../../extensions/tankoyomi/languages/fr/mangaskai.js';
+import toonmori from '../../../extensions/tankoyomi/languages/th/toonmori.js';
+import mangaDex from '../../../extensions/tankoyomi/languages/mangadex.js';
 import mangaworld from '../../../extensions/tankoyomi/languages/it/mangaworld.js';
 import { createWorker } from './worker.mjs';
 
@@ -32,8 +35,12 @@ const providers = {
   'fr/lelscan-vf': lelscanVf,
   'fr/lelmanga': lelmanga,
   'fr/mangamoins': mangamoins,
-  'it/mangaworld': mangaworld
+  'it/mangaworld': mangaworld,
+  'fr/mangaskai': mangaskai,
+  'th/toonmori': toonmori
 };
+
+for (const { code } of manifest.languages) providers[code + '/mangadex'] = mangaDex(code);
 
 export default createWorker({ manifest, providers, addonEnvelopes });
 export { manifest, providers };

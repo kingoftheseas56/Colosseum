@@ -336,6 +336,9 @@ function createProviderContext(providerEntry, fetchImpl, budget) {
       : DEFAULT_TIMEOUT_MS;
     const controllerSignal = AbortSignal.timeout(timeoutMs);
     let currentUrl = validatedUrl(originalUrl, allowedHosts);
+    // MangaDex requires an identifiable client. Keep User-Agent out of provider input.
+    if (currentUrl.hostname === 'api.mangadex.org')
+      headers.set('user-agent', 'Colosseum-Tankoyomi/0.2.5');
     let currentMethod = method;
     let currentBody = body;
     let redirects = 0;

@@ -1,6 +1,6 @@
 {
   "id": "colosseum.well.tankoyomi",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "name": "Tankoyomi",
   "description": "Language-aware manga chapter source router for Tankoban Chapter Mode.",
   "type": "tankoyomi",
@@ -45,6 +45,17 @@
           "titleDecorators": [
             "official"
           ]
+        },
+        {
+          "id": "mangadex",
+          "name": "MangaDex",
+          "entry": "languages/mangadex.js",
+          "priority": 2,
+          "enabled": true,
+          "allowedHosts": [
+            "api.mangadex.org"
+          ],
+          "pageAccessPolicy": "public-https"
         }
       ]
     },
@@ -107,6 +118,17 @@
             "m440.in"
           ],
           "pageAccessPolicy": "public-https"
+        },
+        {
+          "id": "mangadex",
+          "name": "MangaDex",
+          "entry": "languages/mangadex.js",
+          "priority": 6,
+          "enabled": true,
+          "allowedHosts": [
+            "api.mangadex.org"
+          ],
+          "pageAccessPolicy": "public-https"
         }
       ]
     },
@@ -165,6 +187,17 @@
             "manganight.com.br"
           ],
           "pageAccessPolicy": "public-https"
+        },
+        {
+          "id": "mangadex",
+          "name": "MangaDex",
+          "entry": "languages/mangadex.js",
+          "priority": 5,
+          "enabled": true,
+          "allowedHosts": [
+            "api.mangadex.org"
+          ],
+          "pageAccessPolicy": "public-https"
         }
       ]
     },
@@ -174,10 +207,21 @@
       "countryCode": "FR",
       "providers": [
         {
+          "id": "mangaskai",
+          "name": "MangaSkai",
+          "entry": "languages/fr/mangaskai.js",
+          "priority": 1,
+          "enabled": true,
+          "allowedHosts": [
+            "mangaskai.com"
+          ],
+          "pageAccessPolicy": "public-https"
+        },
+        {
           "id": "sushiscan-fr",
           "name": "Sushiscan.fr",
           "entry": "languages/fr/sushiscan-fr.js",
-          "priority": 1,
+          "priority": 2,
           "enabled": true,
           "allowedHosts": [
             "sushiscan.fr"
@@ -188,7 +232,7 @@
           "id": "lelscan-vf",
           "name": "Lelscan-VF",
           "entry": "languages/fr/lelscan-vf.js",
-          "priority": 2,
+          "priority": 3,
           "enabled": true,
           "allowedHosts": [
             "lelscanfr.com"
@@ -199,7 +243,7 @@
           "id": "lelmanga",
           "name": "Lelmanga",
           "entry": "languages/fr/lelmanga.js",
-          "priority": 3,
+          "priority": 4,
           "enabled": true,
           "allowedHosts": [
             "lelmanga.com"
@@ -210,10 +254,21 @@
           "id": "mangamoins",
           "name": "MangaMoins",
           "entry": "languages/fr/mangamoins.js",
-          "priority": 4,
+          "priority": 5,
           "enabled": true,
           "allowedHosts": [
             "mangamoins.com"
+          ],
+          "pageAccessPolicy": "public-https"
+        },
+        {
+          "id": "mangadex",
+          "name": "MangaDex",
+          "entry": "languages/mangadex.js",
+          "priority": 6,
+          "enabled": true,
+          "allowedHosts": [
+            "api.mangadex.org"
           ],
           "pageAccessPolicy": "public-https"
         }
@@ -232,6 +287,46 @@
           "enabled": true,
           "allowedHosts": [
             "mangaworld.me"
+          ],
+          "pageAccessPolicy": "public-https"
+        },
+        {
+          "id": "mangadex",
+          "name": "MangaDex",
+          "entry": "languages/mangadex.js",
+          "priority": 2,
+          "enabled": true,
+          "allowedHosts": [
+            "api.mangadex.org"
+          ],
+          "pageAccessPolicy": "public-https"
+        }
+      ]
+    },
+    {
+      "code": "th",
+      "label": "ไทย",
+      "countryCode": "TH",
+      "providers": [
+        {
+          "id": "toonmori",
+          "name": "Toonmori",
+          "entry": "languages/th/toonmori.js",
+          "priority": 1,
+          "enabled": true,
+          "allowedHosts": [
+            "toonmori.com"
+          ],
+          "pageAccessPolicy": "public-https"
+        },
+        {
+          "id": "mangadex",
+          "name": "MangaDex",
+          "entry": "languages/mangadex.js",
+          "priority": 2,
+          "enabled": true,
+          "allowedHosts": [
+            "api.mangadex.org"
           ],
           "pageAccessPolicy": "public-https"
         }

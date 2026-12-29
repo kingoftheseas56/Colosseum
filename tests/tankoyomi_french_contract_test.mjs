@@ -3,6 +3,7 @@ import fs from 'node:fs';
 const root = 'extensions/tankoyomi';
 const manifest = JSON.parse(fs.readFileSync(`${root}/manifest.json`, 'utf8'));
 const expected = [
+  ['mangaskai', 'languages/fr/mangaskai.js'],
   ['sushiscan-fr', 'languages/fr/sushiscan-fr.js'],
   ['lelscan-vf', 'languages/fr/lelscan-vf.js'],
   ['lelmanga', 'languages/fr/lelmanga.js'],
@@ -13,8 +14,8 @@ const check = (ok, msg) => { console.log(`${ok ? '  ok  ' : '  FAIL'} ${msg}`); 
 const fr = (manifest.languages || []).find(x => x.code === 'fr') || {};
 
 check(fr.label === 'Français', 'French language is installed with the correct label');
-check((fr.providers || []).map(x => x.id).join(',') === expected.map(x => x[0]).join(','),
-  'French priority is SushiScan -> Lelscan-VF -> Lelmanga -> MangaMoins');
+check((fr.providers || []).map(x => x.id).join(',') === [...expected.map(x => x[0]), 'mangadex'].join(','),
+  'French priority starts with MangaSkai and ends with the shared MangaDex fallback');
 check(!(fr.providers || []).some(x => x.id === 'mangahub-fr'), 'failed MangaHub provider is not shipped');
 for (const [id, entry] of expected) {
   const row = (fr.providers || []).find(x => x.id === id);

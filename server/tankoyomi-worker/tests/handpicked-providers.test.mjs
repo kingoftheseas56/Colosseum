@@ -26,9 +26,9 @@ const enabled = code => manifest.languages.find(row => row.code === code).provid
   .filter(row => row.enabled !== false).sort((a, b) => a.priority - b.priority).map(row => row.id);
 
 test('working sources come before the unreliable ones, and Italian is offered', () => {
-  assert.deepEqual(enabled('es'), ['zonatmo', 'mangaoni', 'niadd']);
-  assert.deepEqual(enabled('pt'), ['manga-livre-blog', 'taiyo', 'manga-online', 'manga-night']);
-  assert.deepEqual(enabled('it'), ['mangaworld']);
+  assert.deepEqual(enabled('es'), ['zonatmo', 'mangaoni', 'niadd', 'mangadex']);
+  assert.deepEqual(enabled('pt'), ['manga-livre-blog', 'taiyo', 'manga-online', 'manga-night', 'mangadex']);
+  assert.deepEqual(enabled('it'), ['mangaworld', 'mangadex']);
 });
 
 test('MangaOni reads manga and manhwa, skips novels, and unpacks its page list', async () => {
@@ -114,4 +114,85 @@ test('Manga Livre Blog keeps half chapters apart and refuses a partial list', as
   const pages = await call('pt/manga-livre-blog', 'getPages', { chapter: chapters[0] });
   assert.deepEqual(pages.map(page => page.url), ['https://cdn.example/1.webp']);
   await assert.rejects(call('pt/manga-livre-blog', 'getChapters', { series: { url: 'https://mangalivre.blog/manga/partial/' } }), /incomplete/);
+});
+
+test('MangaSkai filters novels, preserves fractions, and uses the ordered reader URLs', async () => {
+  const base = 'https://mangaskai.com/wp/';
+  const { call } = site({
+    [base + 'oeuvres']: JSON.stringify({ types: ['manga', 'webnovel'], s: [
+      [1, 'Dandadan', 'dandadan', '', '', 0], [2, 'Dandadan Novel', 'novel', '', '', 1]
+    ] }),
+    [base + 'fiche/dandadan']: JSON.stringify({ s: { slug: 'dandadan', chapitres: [
+      { slug: 'chapitre-2', nom: 'Chapitre 2' }, { slug: 'chapitre-1-5', nom: 'Chapitre 1.5' },
+      { slug: 'chapitre-1', nom: 'Chapitre 1', ext: 'https://publisher.example' }
+    ] } }),
+    [base + 'chapitre/dandadan/chapitre-1-5']: JSON.stringify({
+      serie: { slug: 'dandadan' }, chapitre: { slug: 'chapitre-1-5' },
+      pages: [{ u: '/p/a.webp' }, { u: '/p/b.webp' }]
+    })
+  });
+  const matches = await call('fr/mangaskai', 'searchSeries', { query: 'Dan Da Dan' });
+  assert.equal(matches.length, 1);
+  const rows = await call('fr/mangaskai', 'getChapters', { series: matches[0] });
+  assert.deepEqual(rows.map(c => c.number), [1.5, 2]);
+  const pages = await call('fr/mangaskai', 'getPages', { chapter: rows[0] });
+  assert.equal(pages[1].url, 'https://mangaskai.com/p/b.webp');
+});
+
+test('Toonmori preserves signed query strings and skips no listed page across a filename gap', async () => {
+  const url = 'https://toonmori.com/manga/sakamoto-days/';
+  const { call } = site({
+    'https://toonmori.com/?s=Sakamoto%20Days': '<a class="tm-card-main" href="' + url + '"><h3>Sakamoto Days — ซากาโมโตะ เดยส์</h3></a>',
+    [url]: '<a class="tm-ep" href="' + url + 'ep-284/" data-number="284"></a>',
+    [url + 'ep-284/']: [2, 4].map(i => '<div class="tm-page" data-tm-protected-page><img src="https://img.example/' + i + '.png?t=test&#038;sig=demo"></div>').join('')
+  });
+  const [series] = await call('th/toonmori', 'searchSeries', { query: 'Sakamoto Days' });
+  assert.equal(series.title, 'Sakamoto Days');
+  const [chapter] = await call('th/toonmori', 'getChapters', { series });
+  assert.equal(chapter.number, 284);
+  const pages = await call('th/toonmori', 'getPages', { chapter });
+  assert.deepEqual(pages[1], { index: 1, url: 'https://img.example/4.png?t=test&sig=demo', referer: 'https://toonmori.com/' });
+});
+
+test('MangaDex is last for every language, filters external and wrong-language chapters and pages the feed', async () => {
+  for (const { code } of manifest.languages) {
+    assert.equal(enabled(code).at(-1), 'mangadex');
+    assert.equal(providers[code + '/mangadex'].language, code);
+  }
+  const id = '00000000-0000-0000-0000-000000000000';
+  const chapter = (n, lang, num, externalUrl = null) => ({
+    id: id.slice(0, -1) + n, attributes: { translatedLanguage: lang, chapter: num, pages: 8, externalUrl }
+  });
+  const worker = createWorker({ manifest, providers, fetchImpl: async (input, init) => {
+    const u = new URL(input);
+    assert.match(init.headers.get('user-agent'), /^Colosseum-Tankoyomi/);
+    assert.deepEqual(u.searchParams.getAll('translatedLanguage[]'), ['es', 'es-la']);
+    const data = u.searchParams.get('offset') === '0'
+      ? [chapter(1, 'es-la', '9'), chapter(2, 'en', '1'), chapter(3, 'es', '3', 'https://example.org')]
+      : [chapter(4, 'es', '9'), chapter(5, 'es', '2.5')];
+    return Response.json({ total: 5, data });
+  } });
+  const res = await worker.fetch(new Request('https://worker.example/v1/es/mangadex/getChapters', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ series: { id } })
+  }));
+  const data = await res.json();
+  assert.deepEqual(data.result.map(row => row.number), [2.5, 9]);
+  assert.equal(data.result[1].id, id.slice(0, -1) + '4');
+});
+
+test('MangaDex matches alternate titles and supplies the reader origin for full-quality pages', async () => {
+  const id = '11111111-1111-1111-1111-111111111111';
+  const { call } = site({
+    'https://api.mangadex.org/manga?limit=32&title=Kimetsu%20no%20Yaiba&availableTranslatedLanguage[]=it':
+      JSON.stringify({ data: [{ id, attributes: { title: { en: 'Demon Slayer' }, altTitles: [{ 'ja-ro': 'Kimetsu no Yaiba' }] } }] }),
+    ['https://api.mangadex.org/at-home/server/' + id]: JSON.stringify({
+      baseUrl: 'https://node.mangadex.network', chapter: { hash: 'ab12', data: ['1.jpg'], dataSaver: ['small.jpg'] }
+    })
+  });
+  const [series] = await call('it/mangadex', 'searchSeries', { query: 'Kimetsu no Yaiba' });
+  assert.equal(series.title, 'Kimetsu no Yaiba');
+  assert.deepEqual(await call('it/mangadex', 'getPages', { chapter: { id } }), [
+    { index: 0, url: 'https://node.mangadex.network/data/ab12/1.jpg', referer: 'https://mangadex.org/' }
+  ]);
+  await assert.rejects(call('it/mangadex', 'getPages', { chapter: { id: '../search' } }), /Invalid MangaDex/);
 });

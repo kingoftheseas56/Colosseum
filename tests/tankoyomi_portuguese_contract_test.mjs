@@ -24,8 +24,8 @@ for (const [id, path] of providers) {
   check(!src.includes('fetch('), `${id} uses the scoped Tankoyomi network context`);
 }
 const pt = (manifest.languages || []).find(x => x.code === 'pt') || {};
-check((pt.providers || []).map(x => x.id).join(',') === 'manga-livre-blog,taiyo,manga-online,manga-night',
-  'PT provider priority is Manga Livre Blog -> Taiyo -> Manga Online -> Manga Night');
+check((pt.providers || []).map(x => x.id).join(',') === 'manga-livre-blog,taiyo,manga-online,manga-night,mangadex',
+  'PT provider priority is Manga Livre Blog -> Taiyo -> Manga Online -> Manga Night -> MangaDex');
 check((pt.providers || []).every(x => Array.isArray(x.allowedHosts) && x.allowedHosts.length > 0),
   'every PT provider declares its network capability allowlist');
 check(cmake.includes('GLOB_RECURSE TANKOYOMI_RESOURCE_FILES CONFIGURE_DEPENDS'),
