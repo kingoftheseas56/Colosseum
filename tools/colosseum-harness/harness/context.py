@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .proven import proven_for
 from .repo import HarnessError, normalize_repo_paths, repo_identity
 from .intelligence import USABLE_FRESHNESS, sections_touched, entry_aliases, inspect_map, load_map, map_entries, map_freshness
 
@@ -323,8 +324,13 @@ def context_for_task(
                 "note": "Files in this section changed after the map was made; trust the source over the map here.",
             })
 
+    proven, proven_problem = proven_for(root, selected)
+    if proven_problem:
+        degradations.append({"code": "PROVEN_RESULTS_INVALID", "note": proven_problem})
+
     return {
         "task": task,
+        "provenResults": proven,
         "map": str(resolved_map_path),
         "freshness": freshness,
         "domains": domains,

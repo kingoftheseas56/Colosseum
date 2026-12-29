@@ -1,0 +1,29 @@
+[
+  {
+    "id": "feria-prime-netflix-playback",
+    "domains": ["feria-*"],
+    "date": "2026-12-01",
+    "claim": "Prime Video and Netflix signed in and played inside Feria's Qt WebEngine on Windows.",
+    "environment": "The developer's laptop, using a Widevine module already installed there, most likely Edge's. The exact engine build was not recorded.",
+    "evidence": "Confirmed by the project owner on 2026-12-06. docs/feria-browser-release-readiness-set-7.md, finding 2.",
+    "notProven": "Any packaged release, another computer, a particular picture quality, or Linux."
+  },
+  {
+    "id": "feria-h264-aac-private-qt",
+    "domains": ["feria-*", "release-packaging"],
+    "date": "2026-12-28",
+    "claim": "A private Qt 6.12.1 build of Feria passed all 12 local browser checks, including H.264 MP4, streamed H.264 and AAC. Stock Qt 6.11.1 passes 9 because it lacks those three, so use it only as the control for codec work.",
+    "environment": "Private Windows preview kit, Qt 6.12.1, MSVC 2022. The kit's fingerprint was not recorded.",
+    "evidence": "Agent 7 browser benchmark, test page SHA-256 95214c0e58d2c4520ceef37352409ec4a66881d8a3e0a8acb0fb51cbbca7ded8.",
+    "notProven": "Protected playback, any commercial service, hardware decoding, or a kit that can be shipped."
+  },
+  {
+    "id": "theatre-first-play-native-video",
+    "domains": ["page-player", "video-playback"],
+    "date": "2026-12-29",
+    "claim": "Building the player page asynchronously at zero size keeps D3D11 native video on and cut the first-play freeze from 5.3-8.1 s to 1.1-1.3 s. Asynchronous building without the zero size turned native video off.",
+    "environment": "Windows Developer Edition, local clip opened from Theatre.",
+    "evidence": "Commit a06f85fc4 and tests/test_player_async_first_open_p0.ps1.",
+    "notProven": "Public torrents, the installed app, other platforms, or the graphics driver stalls on a busy laptop."
+  }
+]

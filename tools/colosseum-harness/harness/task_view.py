@@ -74,7 +74,7 @@ def compact_task_context(
             ) if key in domain
         })
     retained = (
-        "ambiguous", "routingResolved", "authoritative", "knownConstraints",
+        "provenResults", "ambiguous", "routingResolved", "authoritative", "knownConstraints",
         "verification", "degradations", "unresolvedPaths", "readOnly",
         "consultation", "runId", "receiptPath", "frozenJourneys",
         "completionReady", "completionLevel", "completionBlockers",

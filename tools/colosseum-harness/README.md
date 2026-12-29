@@ -22,6 +22,17 @@ prerequisites. The configured count is the number of registered test names. The 
 count also requires CTest and an available test executable. Native build freshness,
 runtime behavior, and client configuration loading still require separate evidence.
 
+### Already proven
+
+The answer also lists results already proven for that area, from
+[proven-results.json](proven-results.json). Do not report one as unverified. Say what it was
+proven on and which build is still untested. An entry never counts as a passing check or as
+release proof.
+
+Add an entry when a result took real effort to prove and a later agent could lose it. Give the
+date, the environment, the evidence and what it does not prove. Change or remove one only when
+new evidence contradicts it.
+
 The CLI has no external Python dependencies. MCP installation and client project configuration
 are in [CLIENTS.md](CLIENTS.md). ChatGPT's read-only connection is documented in
 [agent_bridge/HTTP.md](agent_bridge/HTTP.md).

@@ -14,6 +14,7 @@ python harness.py context-for-task "describe the change" --path qml/Main.qml --s
 - Repeat `--path` for each known file; omit it when none is known. Without a hooked client, use a unique `manual:<task-id>` session. MCP clients call `colosseum_context_for_task` with the same task, paths and session.
 - Read the returned source: routing is a guide, not proof. Sections flagged `changedSinceMap` changed after the map was made; trust the source there.
 - Supported agent clients block the first edit until the task has been consulted. A broken or unavailable Harness warns and lets work continue; Colosseum itself never depends on it.
+- Results listed as **already proven** stand until new evidence contradicts them. Never report one as unverified; name the build that is still untested. Record new hard-won proof in `tools/colosseum-harness/proven-results.json`.
 - `python harness.py doctor` diagnoses setup. Client setup and trust: `tools/colosseum-harness/CLIENTS.md`.
 
 ## Authority

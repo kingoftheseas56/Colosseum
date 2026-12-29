@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.captures import print_capture
+from harness.proven import print_proven
 
 def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--root", default=argparse.SUPPRESS)
@@ -326,6 +327,10 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
         for journey in data.get("frozenJourneys", []):
             if isinstance(journey, dict):
                 print(f"frozen journey: {journey.get('name')} ({journey.get('path')})")
+        print_proven(data.get("provenResults", []))
+        for item in data.get("degradations", []):
+            if item.get("code") == "PROVEN_RESULTS_INVALID":
+                print(f"warning: {item.get('note')}", file=sys.stderr)
     elif command in {"test", "check"}:
         print(f"selected: {', '.join(data.get('selectedTests', []))}")
         print(f"kind: {data.get('kind')}")
