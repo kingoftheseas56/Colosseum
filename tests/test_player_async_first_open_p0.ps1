@@ -1,5 +1,6 @@
-# Only Windows native video needs to claim its child window synchronously.
-# The Loader may incubate only on first activation; once loaded it stays alive for warm resume.
+# The first player page is built across event-loop turns on every platform. Windows native video
+# holds it at zero size until the child window is chosen, and builds it before the first play.
+# Once loaded it stays alive for warm resume.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $main = Get-Content (Join-Path $root "qml/Main.qml") -Raw
@@ -16,7 +17,18 @@ function Isolate($text, $signature, $what) {
 
 $loader = [regex]::Match($main, 'Loader \{\s*id: playerLayer[\s\S]*?\n    \}').Value
 if (-not $loader) { throw "Could not isolate playerLayer Loader." }
-Assert-Contains $loader 'asynchronous: Qt.platform.os !== "windows" || !win.nativePlayerControlsAvailable' "Only native Windows video should bypass async first-open. X11 may still need the embedded renderer."
+Assert-Contains $loader 'asynchronous: true' "Building the player page in one go freezes the first play."
+Assert-Contains $loader '&& win.nativePlayerControlsAvailable && !presentationReady' "Windows must hold the page until native video is chosen."
+Assert-Contains $loader 'width: awaitingNativeVideo ? 0 :' "A sized page can take the embedded framebuffer before native video is chosen."
+Assert-Contains $loader 'height: awaitingNativeVideo ? 0 :' "A sized page can take the embedded framebuffer before native video is chosen."
+# The world warmer is off by default, so the prebuild must not depend on it.
+$prebuild = [regex]::Match($main, 'Timer \{\s*id: playerPrebuild[\s\S]*?\n    \}').Value
+if (-not $prebuild) { throw "Could not isolate the player prebuild." }
+Assert-Contains $prebuild 'worldStack.current === "Theatre" || theatreSeriesLayer.active' "Build the player only when a video is near."
+Assert-Contains $prebuild 'homeContinueRailLoader.rows.some(entry => entry.kind === "video")' "A first play from Home's Continue must not wait for the build."
+Assert-Contains $prebuild 'win.ensurePlayerLayerLoading()' "Windows must build the player before the first play."
+Assert-Contains $main 'active: win.playerOpen && playerLayer.status === Loader.Loading' "A play that arrives before the page is built must show that it is opening."
+Assert-Contains $page 'if (root.visible) root.forceActiveFocus()' "A player built ahead of time must not take the keyboard."
 Assert-Contains $loader 'item.waitingForVideoOutput !== true' "An embedded player must have a render context before opening media."
 Assert-Contains $loader 'onCanOpenChanged: if (canOpen) Qt.callLater(win.flushPendingPlayerOpen)' "Flush queued playback after the output is ready."
 Assert-Contains $page 'waitingForVideoOutput: !PlatformRuntime.android && !nativeVideoHost' "Native windows and Android must not wait for an embedded framebuffer."

@@ -4520,7 +4520,8 @@ Item {
     }
     Component.onCompleted: {
         root.syncAndroidPresentation()
-        root.forceActiveFocus()
+        // Built ahead of the first play, the page must not take the keyboard from the shell.
+        if (root.visible) root.forceActiveFocus()
         root.wakeChrome()
         root.syncPowerInhibit()
         if (root.supportsPlayerCapability("loudnessNormalization"))

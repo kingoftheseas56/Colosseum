@@ -3161,6 +3161,17 @@ Window {
     property var pendingPlayerOpen: null
     property bool playerLayerRetryPending: false
 
+    // Build the player once a video is near, so the first play does not wait for it: a video in
+    // Continue, or Theatre being browsed. Someone who only reads never pays for it.
+    Timer {
+        id: playerPrebuild
+        interval: 1000
+        running: Qt.platform.os === "windows" && win.nativePlayerControlsAvailable && !playerLayer.active
+                 && !boot.visible && (worldStack.current === "Theatre" || theatreSeriesLayer.active
+                                      || homeContinueRailLoader.rows.some(entry => entry.kind === "video"))
+        onTriggered: win.ensurePlayerLayerLoading()
+    }
+
     function ensurePlayerLayerLoading() {
         if (playerLayerRetryPending)
             return
@@ -7621,8 +7632,12 @@ Window {
         readonly property bool carded: win.playerMini && !win.nativePlayerControlsActive
         x: carded ? win.playerMiniRect.x : 0
         y: carded ? win.playerMiniRect.y : 0
-        width: carded ? win.playerMiniRect.width : (parent ? parent.width : 0)
-        height: carded ? win.playerMiniRect.height : (parent ? parent.height : 0)
+        // Windows' native video must be chosen before Qt gives mpv an embedded framebuffer.
+        // Zero size prevents that while the page is still being built.
+        readonly property bool awaitingNativeVideo: Qt.platform.os === "windows"
+            && win.nativePlayerControlsAvailable && !presentationReady
+        width: awaitingNativeVideo ? 0 : carded ? win.playerMiniRect.width : (parent ? parent.width : 0)
+        height: awaitingNativeVideo ? 0 : carded ? win.playerMiniRect.height : (parent ? parent.height : 0)
         z: 60
         active: false
         property bool presentationReady: false
@@ -7632,9 +7647,8 @@ Window {
         visible: win.playerOpen && (!win.nativePlayerControlsAvailable || presentationReady)
         // Spread first construction across event-loop turns. After the first load this Loader stays
         // active forever, preserving the existing warm player/minimize behavior and avoiding churn.
-        // Windows must select the D3D11 child window before the first draw. On X11 the
-        // native surface can still be declined, leaving mpv to use the embedded renderer.
-        asynchronous: Qt.platform.os !== "windows" || !win.nativePlayerControlsAvailable
+        // Building it in one go froze Windows for seconds on the first play.
+        asynchronous: true
         // The ONE production line that selects the backend. Player2Page.qml deliberately exposes the
         // same interface as PlayerPage.qml, so every playerLayer.item.* call site below stays as-is.
         source: win.usePlayer2 ? "player2host/Player2Page.qml" : "PlayerPage.qml"
@@ -7689,6 +7703,26 @@ Window {
                     console.warn("[player2] failed after first frame: " + reason)
                 })
         }
+    }
+
+    // The player's own loading screen, for a play that arrives before the page is built.
+    PlayerLoadingScreen {
+        objectName: "playerOpeningScreen"
+        readonly property var request: win.pendingPlayerOpen
+        property var media: ({})
+        readonly property var context: media.playbackContext || media.context || ({})
+        // The request is cleared as the page takes over; keep its title and artwork through the fade.
+        onRequestChanged: if (request) media = request.kind === "session"
+                                       ? Sessions.get(request.sessionId)?.target || ({}) : request
+        anchors.fill: dockScene
+        z: 61
+        active: win.playerOpen && playerLayer.status === Loader.Loading
+        title: media.title || ""
+        episodeLine: context.episodeLine || ""
+        logoUrl: context.logo || ""
+        backdropUrl: context.episodeStill || context.loaderBackdrop || media.backdrop || media.art || ""
+        statusText: qsTr("Opening player...")
+        onCancelRequested: win.minimizePlayer()
     }
 
     PlayerLoadFailure {
