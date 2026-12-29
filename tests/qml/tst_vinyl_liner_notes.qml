@@ -61,6 +61,11 @@ TestCase {
         verify(!notes.populated);
         notes.query = {title: "Kill You", artist: "Other"};
         verify(!notes.populated);
+        notes.result = {article: {text: "A sourced fact.", revision: 1234}};
+        compare(notes.editorial.url, "https://en.wikipedia.org/w/index.php?oldid=1234");
+        compare(findChild(notes, "vinylStory").text, "A sourced fact.");
+        notes.result = {article: {text: "Invalid", revision: "../other"}};
+        verify(!notes.populated);
         notes.kind = "album";
         notes.query = {title: "In Rainbows", artist: "Radiohead"};
         compare(notes.editorial.source, "TIME");

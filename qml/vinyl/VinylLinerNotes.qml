@@ -23,7 +23,11 @@ Column {
     })
     readonly property var roles: Object.keys(headings).filter(k => groups[k]?.length
         && !(kind === "artist" && k === "formerly") && !(kind === "song" && k === "samples"))
-    readonly property var editorial: Stories.lookup(kind, query)
+    readonly property var bundled: Stories.lookup(kind, query)
+    readonly property var editorial: bundled || (kind === "song" && result.article?.text
+        && /^[1-9][0-9]*$/.test(String(result.article.revision))
+        ? {source: qsTr("Wikipedia contributors"), text: result.article.text,
+           url: "https://en.wikipedia.org/w/index.php?oldid=" + result.article.revision} : null)
     readonly property bool populated: !!editorial || roles.length > 0 || fact.text.length > 0
     property bool expanded: false
     spacing: 12
@@ -45,7 +49,11 @@ Column {
     Timer {
         id: delay
         interval: 650
-        onTriggered: root.ticket = root.provider.requestPayload(root.lane, "linerNotes", root.kind, root.query)
+        onTriggered: {
+            const payload = root.kind === "song" && !root.bundled
+                ? Object.assign({}, root.query, {includeStory: true}) : root.query;
+            root.ticket = root.provider.requestPayload(root.lane, "linerNotes", root.kind, payload);
+        }
     }
     Connections {
         target: root.provider
@@ -77,19 +85,28 @@ Column {
             lineHeight: 1.14
             color: theme.ink
         }
-        KeyboardAction {
-            implicitWidth: publisher.implicitWidth + 8
-            implicitHeight: 36
-            accessibleName: qsTr("Read the source at %1").arg(root.editorial?.source || "")
-            onTriggered: if (root.editorial) Qt.openUrlExternally(root.editorial.url)
-            Text {
-                id: publisher
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.editorial?.source || ""
-                font.underline: true
-                font.family: theme.ui
-                font.pixelSize: 13
-                color: parent.interactionActive ? theme.gold : theme.inkDim
+        Flow {
+            width: parent.width
+            spacing: 6
+            Repeater {
+                model: !root.editorial ? [] : root.bundled ? [root.editorial] : [root.editorial,
+                    {source: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/"}]
+                delegate: KeyboardAction {
+                    required property var modelData
+                    implicitWidth: publisher.implicitWidth + 8
+                    implicitHeight: 36
+                    accessibleName: modelData.source
+                    onTriggered: Qt.openUrlExternally(modelData.url)
+                    Text {
+                        id: publisher
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: parent.modelData.source
+                        font.underline: true
+                        font.family: theme.ui
+                        font.pixelSize: 13
+                        color: parent.interactionActive ? theme.gold : theme.inkDim
+                    }
+                }
             }
         }
     }
@@ -105,6 +122,15 @@ Column {
         text: {
             const g = root.groups;
             const s = root.result.story;
+            if (s?.type === "instruments") {
+                const list = s.instruments.slice();
+                const last = list.pop();
+                const parts = list.length ? qsTr("%1 and %2").arg(list.join(", ")).arg(last) : last;
+                return s.producer ? qsTr("%1 helped produce this track and played %2.").arg(s.name).arg(parts)
+                                  : qsTr("%1 played %2 on this recording.").arg(s.name).arg(parts);
+            }
+            if (s?.type === "producerMix")
+                return qsTr("%1 worked on both the production and the final mix.").arg(s.name);
             if (s?.type === "sample")
                 return s.artist ? qsTr("On “%1”, %2 sampled “%3”.").arg(s.sampler).arg(s.artist).arg(s.original)
                                 : qsTr("“%1” samples “%2”.").arg(s.sampler).arg(s.original);

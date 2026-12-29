@@ -1,7 +1,9 @@
 import importlib.util
+import os
 import pathlib
+import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -75,6 +77,47 @@ class LinerNotes(unittest.TestCase):
         rel["end"] = "1992-02-12"
         self.assertEqual(provider._liner_story("artist", band),
                          dict(type="membership", member="A", band="Band", start="1985", end="1992"))
+
+    def test_article_requires_one_song_and_primary_credit(self):
+        sentence = "The song was inspired by a trip to the lighthouse."
+        page = dict(ns=0, title="Song (Artist song)", lastrevid=123,
+                    extract='"Song" is a song by British singer Artist. ' + sentence)
+        def story(*pages):
+            return provider._song_excerpt(pages, "Song", "Artist")
+        self.assertEqual(story(page), {"text": sentence, "revision": 123})
+        self.assertFalse(story(page, page))
+        self.assertFalse(story(dict(page, title="Song (Live)")))
+        self.assertFalse(story(dict(page, extract="Song is a song by Another featuring Artist. " + sentence)))
+        self.assertFalse(story(dict(page, extract="Song is a song by Another Artist. " + sentence)))
+        self.assertFalse(story(dict(page, extract=page["extract"] + "..")))
+        self.assertFalse(story(dict(page, extract=page["extract"].replace("song was", "chorus was"))))
+
+    def test_article_cooldown_across_tracks(self):
+        with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ, {
+                "COLOSSEUM_VINYL_DISCOVER_CACHE_DIR": cache}), patch.object(
+                provider, "_discover_http", side_effect=provider.RateLimitError()) as http:
+            with self.assertRaises(provider.RateLimitError):
+                provider._wikipedia_song(self.song)
+            with self.assertRaises(provider.RateLimitError):
+                provider._wikipedia_song(dict(self.song, title="Next song"))
+            self.assertEqual(http.call_count, 1)
+
+    def test_independent_sources(self):
+        request = dict(self.song, includeStory=True)
+        with patch.object(provider, "_wikipedia_song", return_value={"revision": 3, "text": "A fact."}):
+            self.mb.get_json.side_effect = provider.RateLimitError()
+            self.assertEqual(provider.handle(request, mb_client=self.mb)["article"]["revision"], 3)
+        with patch.object(provider, "_wikipedia_song", side_effect=provider.ProviderTimeoutError()):
+            self.mb.get_json.side_effect = [{"recordings": [self.row]}, self.row]
+            self.assertIn("composer", provider.handle(request, mb_client=self.mb)["groups"])
+
+    def test_multi_instrumentalist(self):
+        musician = {"name": "A", "id": "a"}
+        self.row["relations"] = [dict(type="instrument", artist=musician, attributes=[part])
+                                 for part in ("piano", "bass", "bass")]
+        self.assertEqual(provider._liner_story("song", self.row)["instruments"], ["bass", "piano"])
+        self.row["relations"][0]["artist"] = {"name": "A", "id": "b"}
+        self.assertFalse(provider._liner_story("song", self.row))
 
     def test_artist_identity_and_repeated_roles(self):
         member = {"type": "member of band", "direction": "backward", "artist": {"name": "A", "id": "a"}}

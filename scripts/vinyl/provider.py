@@ -6127,7 +6127,106 @@ def _liner_story(kind, detail):
             if (rel.get("type") == "recorded at" and place and re.fullmatch(r"[1-9]\d{3}", year)
                     and (not rel.get("end") or rel["end"][:4] == year)):
                 return dict(type="session", title=recording["title"], place=place, year=year)
+    if kind == "song":
+        roles = {}
+        for rel in detail.get("relations", []):
+            artist = rel.get("artist", {})
+            if not artist.get("id") or not artist.get("name"):
+                continue
+            person = roles.setdefault(artist["id"], {"name": artist["name"], "instruments": set()})
+            if rel.get("type") == "instrument":
+                person["instruments"].update(a for a in rel.get("attributes", [])
+                                             if a and a not in ("guest", "additional", "solo", "lead"))
+            elif rel.get("type") in ("producer", "mix") and not rel.get("attributes"):
+                person[rel["type"]] = True
+        for person in sorted(roles.values(), key=lambda p: -len(p["instruments"])):
+            instruments = sorted(person["instruments"])
+            if len(instruments) >= 2 or (instruments and person.get("producer")):
+                return dict(type="instruments", name=person["name"], instruments=instruments,
+                            producer=bool(person.get("producer")))
+        for person in roles.values():
+            if person.get("producer") and person.get("mix"):
+                return dict(type="producerMix", name=person["name"])
     return {}
+
+
+def _song_excerpt(pages, title, artist):
+    """Select a complete, attributed sentence from an unambiguous song introduction."""
+    matches = []
+    names = {_lyrics_key(title + suffix) for suffix in ("", " (song)", f" ({artist} song)")}
+    for page in pages:
+        if not isinstance(page, dict) or not isinstance(page.get("lastrevid"), int):
+            continue
+        if page.get("ns") != 0 or _lyrics_key(page.get("title", "")) not in names:
+            continue
+        intro = page.get("extract")
+        if not isinstance(intro, str):
+            continue
+        lead = intro.split("\n", 1)[0][:450]
+        # Only the artist credited in the opening definition counts. A producer,
+        # cover version or sample mentioned further down is not a match.
+        credit = re.search(r"\b(?:song|single|track)\s+(?:recorded\s+)?by\s+([^,;\n]{1,160})", lead, re.I)
+        if not credit or not _lyrics_key(lead).startswith(_lyrics_key(title) + " "):
+            continue
+        performer = re.split(r"\b(?:featuring|from|with|for|on|released|produced|that|which)\b|\.(?:\s|$)",
+                             credit[1], maxsplit=1, flags=re.I)[0]
+        credited, expected = _lyrics_key(performer), _lyrics_key(artist)
+        if credited != expected and not re.search(
+                r"\b(?:band|group|duo|trio|quartet|singer|songwriter|rapper|artist|musician|producer|dj|act|the) "
+                + re.escape(expected) + "$", credited):
+            continue
+        matches.append(page)
+    if len(matches) != 1:
+        return {}
+    page = matches[0]
+    candidates = []
+    for line in page["extract"].splitlines():
+        for sentence in re.split(r'(?<=[.!?])\s+(?=[A-Z0-9"])', line.strip()):
+            if not (40 <= len(sentence) <= 225 and len(sentence.split()) <= 25 and sentence.endswith(".")):
+                continue
+            if (sentence.endswith("..") or re.search(r'\b(?:song|single|track) (?:recorded )?by\b', sentence, re.I)
+                    or re.search(r'\b(?:lyrics?|chorus|verse|sings?|sang|raps?|citation needed)\b', sentence, re.I)
+                    or sentence.count('"') % 2 or sentence.count("(") != sentence.count(")")
+                    or re.match(r'^(?:He|She|They|His|Her|Their|This|These|However|There|Also)\b', sentence)
+                    or re.search(r'\b(?:Dr|Mr|Ms|St|Jr|feat|vs|[A-Z])\.$', sentence)):
+                continue
+            for rank, pattern in enumerate((
+                    r"inspir|sample[ds]?|originally|improvis|demo\b|written (?:after|during|while|in response)|recorded (?:at|in|using|by)|based on",
+                    r"\bfirst\b|grammy|academy award|won |record for|longest|youngest|nominated|voted|ranked",
+                    r"topped|peaked|number one|number-one|platinum|million|weeks on|best-selling")):
+                if re.search(pattern, sentence, re.I):
+                    candidates.append((rank + (2 if sentence.startswith(("It ", "Its ")) else 0), sentence))
+                    break
+    if not candidates:
+        return {}
+    return {"revision": page["lastrevid"], "text": min(candidates, key=lambda pair: pair[0])[1]}
+
+
+def _wikipedia_song(request):
+    title, artist = request.get("title"), request.get("artist")
+    if any(not isinstance(s, str) or len(s) > 150 or not _lyrics_key(s)
+           or re.search(r"[|#:\x00-\x1f]", s) for s in (title, artist)):
+        return {}
+    def load():
+        cooldown = ["wikipedia-song-backoff"]
+        last = _discover_read(cooldown, lambda v: v is True)
+        if last and time.time() < last["time"] + last["ttl"]:
+            raise RateLimitError()
+        titles = [title, title + " (song)", f"{title} ({artist} song)"]
+        try:
+            response, *headers = _discover_http("wikipedia", "query", {
+                "titles": "|".join(titles), "redirects": 1, "prop": "extracts|info",
+                "exintro": 1, "explaintext": 1, "exlimit": 3, "exchars": 6000,
+            }, timeout=5)
+        except RateLimitError as exc:
+            _discover_write(cooldown, {"time": time.time(), "ttl": exc.retry_after,
+                                       "staleAllowed": False, "value": True})
+            raise
+        pages = response.get("query", {}).get("pages", [])
+        return _song_excerpt(pages, title, artist), *headers
+    value, _, _ = _discover_cached(["song-excerpt-v1", title, artist], _WIKIPEDIA_TTL, False,
+                                    load, lambda v: isinstance(v, dict), honor_headers=True)
+    return value
 
 
 def fetch_liner_notes(request, mb_client=None):
@@ -6215,6 +6314,17 @@ def fetch_liner_notes(request, mb_client=None):
 
 def handle(request, client=None, mb_client=None, population_client=None, source_pool_transport=None):
     if request.get("operation") == "linerNotes":
+        if request.get("value") == "song" and request.get("includeStory") is True:
+            try:
+                article = _wikipedia_song(request)
+            except (ProviderError, AttributeError, TypeError, KeyError):
+                article = {}
+            if article:
+                try:
+                    result = fetch_liner_notes(request, mb_client)
+                except (RateLimitError, ProviderTimeoutError, ProviderUnavailableError):
+                    result = {}
+                return dict(result, article=article)
         return fetch_liner_notes(request, mb_client)
     if request.get("operation") == "chartWeek":
         return fetch_chart_week(request, client)
