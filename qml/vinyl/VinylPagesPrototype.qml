@@ -326,6 +326,8 @@ Window {
         y: root.height - root.playerBottomMargin - bar.songHeight
     }
     VinylSongPage {
+        id: songView
+        externalPlayerInset: root.videoFullscreen ? 0 : root.height - songBarTop.y + 42
         videoFullscreen: root.videoFullscreen
         onVideoFullscreenRequested: root.videoFullscreen = !root.videoFullscreen
         anchors {
@@ -400,6 +402,7 @@ Window {
         visible: root.page !== "artist"
         x: theme.margin
         y: root.height - height - root.playerBottomMargin
+           - (root.page === "song" ? songView.playerScrollOffset : 0)
         width: root.width - theme.margin * 2
         pageData: pageData
         backdrop: backdrop

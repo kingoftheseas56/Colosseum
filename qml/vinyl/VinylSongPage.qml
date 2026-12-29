@@ -31,11 +31,14 @@ Item {
     property real titleBarHeight: 0
     property Item titleActionsHost: null
     property real contentBottomInset: 0
+    // Some hosts size the page to the artwork stage and keep the player outside it.
+    property real externalPlayerInset: 0
+    readonly property real playerScrollOffset: songScroll.interactive ? songScroll.contentY : 0
     property real portraitPlayerHeight: 0
     readonly property bool portraitStage: portraitPlayerHeight > 0
     readonly property real portraitPlayerOffset: metadataGap + songMetadata.implicitHeight + 16
     readonly property real portraitToolsOffset: portraitPlayerOffset + portraitPlayerHeight + 12
-    readonly property real portraitPlayerTop: coverTop + cardHeight + portraitPlayerOffset
+    readonly property real portraitPlayerTop: coverTop + cardHeight + portraitPlayerOffset - playerScrollOffset
     readonly property real portraitToolsTop: coverTop + cardHeight + portraitToolsOffset
     property bool portraitAnnotationsSelected: false
     readonly property bool portraitNotesVisible: portraitStage && portraitAnnotationsSelected && annotationsShown
@@ -216,7 +219,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 140 } }
         playHost: browsePlayHost
         playlistHost: songPlaylistHost
-        // Download and Like live on the full player bar; credits are not shown here.
+        // Download and Like live on the full player bar.
         showTrackActions: false
         showCollections: false
         keepTrackActionSlots: true
@@ -259,8 +262,44 @@ Item {
             height: 34
         }
     }
+    Flickable {
+        id: songScroll
+        objectName: "vinylSongDetailsScroll"
+        width: root.width
+        height: root.height + root.externalPlayerInset
+        contentWidth: width
+        contentHeight: recordingCredits.populated ? recordingCredits.y + recordingCredits.height + 44 : height
+        interactive: recordingCredits.populated && !root.videoShown
+        boundsBehavior: Flickable.StopAtBounds
+        clip: interactive
+        ScrollGlide { flick: songScroll }
+        ScrollBar.vertical: HouseScrollBar { flick: songScroll; visible: songScroll.interactive }
+
+        VinylLinerNotes {
+            id: recordingCredits
+            objectName: "vinylRecordingCredits"
+            x: (parent.width - width) / 2
+            y: songScroll.height + 12
+            width: Math.max(0, Math.min(880, root.width - 2 * root.sideInset))
+            active: root.visible && !root.videoShown
+            kind: "song"
+            query: {
+                const e = root.pageData.playingEdition;
+                const t = root.pageData.playingTrack;
+                const artist = t.artists?.[0] || e.artists?.[0];
+                if (e.origin !== "youtube-music" || !artist || !t.title || !t.seconds) return null;
+                const sourceTrack = t.id && e.sourceAlbum?.tracks?.find(row => row.id === t.id);
+                return {artist: artist, title: t.title, seconds: t.seconds,
+                        explicit: t.explicit === true || sourceTrack?.explicit === true,
+                        album: t.albumName || root.pageData.playingAlbum?.name || ""};
+            }
+            onKeyChanged: songScroll.contentY = 0
+            onActiveChanged: if (!active) songScroll.contentY = 0
+        }
+    }
     Item {
         id: room
+        parent: songScroll.contentItem
         width: parent.width
         visible: !(root.videoFullscreen && root.videoShown && !root.portraitVideo)
         height: root.videoShown ? root.videoFrameHeight

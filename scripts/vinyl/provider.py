@@ -6017,7 +6017,205 @@ def source_pool_metadata(request, transport=None):
             result["retryAfterSeconds"] = max(1, min(3600, exc.retry_after))
     return result
 
+def _liner_names(relations, role, entity="artist"):
+    names = []
+    for rel in relations:
+        if rel.get("type") != role or entity not in rel:
+            continue
+        name = rel[entity].get("name", "")
+        attributes = rel.get("attributes", [])
+        if attributes:
+            name += " (" + ", ".join(attributes) + ")"
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _liner_recording(recording):
+    relations = recording.get("relations", [])
+    works = [r["work"] for r in relations if r.get("type") == "performance" and "work" in r]
+    writers = [link for work in works for link in work.get("relations", [])]
+    groups = {}
+    for role in ("writer", "composer", "lyricist"):
+        groups[role] = _liner_names(writers, role)
+    for role in ("producer", "instrument", "vocal", "performer", "mix", "recording", "arranger"):
+        groups[role] = _liner_names(relations, role)
+    groups["place"] = _liner_names(relations, "recorded at", "place")
+    for direction, key in (("forward", "samples"), ("backward", "sampledBy"), ("forward", "remix")):
+        relation = "remix" if key == "remix" else "samples material"
+        groups[key] = list(dict.fromkeys(
+            r["recording"]["title"] for r in relations if r.get("type") == relation
+            and r.get("direction") == direction and r.get("recording", {}).get("title")))
+    return groups
+
+
+def _liner_artist(detail):
+    groups = {}
+    start = detail.get("life-span", {}).get("begin")
+    area = (detail.get("begin-area") or {}).get("name")
+    groups["origin"] = [x for x in (area, start) if x]
+    for role, direction, key in (("member of band", "backward", "members"),
+                                 ("member of band", "forward", "bands"),
+                                 ("artist rename", "backward", "formerly")):
+        people = {}
+        for rel in detail.get("relations", []):
+            if rel.get("type") == role and rel.get("direction") == direction and "artist" in rel:
+                people[rel["artist"]["id"]] = rel["artist"]["name"]
+        groups[key] = list(people.values())
+    return groups
+
+
+def _liner_album(detail, tracks):
+    # Compare the whole sequence before borrowing recording credits. A matching
+    # track list does not establish a particular pressing, barcode or label.
+    actual = [t for disc in detail["media"] for t in disc.get("tracks", [])]
+    if len(actual) != len(tracks):
+        return {}
+    counts = {}
+    for row, expected in zip(actual, tracks):
+        if (_lyrics_key(row["title"]) != _lyrics_key(expected["title"])
+                or not row.get("length") or not expected["seconds"]
+                or abs(row["length"] / 1000 - expected["seconds"]) > 3):
+            return {}
+        recording = row["recording"]
+        if _lyrics_key(recording["title"]) != _lyrics_key(row["title"]):
+            return {}
+        for key, names in _liner_recording(recording).items():
+            for name in names:
+                bucket = counts.setdefault(key, {})
+                bucket[name] = bucket.get(name, 0) + 1
+    return {key: [{"name": name, "count": n} for name, n in
+                  sorted(bucket.items(), key=lambda pair: -pair[1])[:8]]
+            for key, bucket in counts.items() if bucket}
+
+
+def _liner_story(kind, detail):
+    """One traceable relationship from the already matched MusicBrainz entity."""
+    if kind == "artist":
+        for rel in detail.get("relations", []):
+            if rel.get("type") != "member of band" or not rel.get("artist", {}).get("name"):
+                continue
+            begin, end = rel.get("begin") or "", rel.get("end") or ""
+            if (rel.get("direction") in ("forward", "backward")
+                    and re.fullmatch(r"[1-9]\d{3}", begin[:4])
+                    and re.fullmatch(r"[1-9]\d{3}", end[:4]) and begin[:4] < end[:4]):
+                member, band = detail["name"], rel["artist"]["name"]
+                if rel["direction"] == "backward":
+                    member, band = band, member
+                return dict(type="membership", member=member, band=band,
+                            start=begin[:4], end=end[:4])
+        return {}
+    recordings = ([detail] if kind == "song" else
+                  [t["recording"] for disc in detail["media"] for t in disc.get("tracks", [])])
+    for recording in recordings:
+        for rel in recording.get("relations", []):
+            other = rel.get("recording", {})
+            if (rel.get("type") != "samples material" or not other.get("title")
+                    or rel.get("direction") not in ("forward", "backward")):
+                continue
+            sampler, original = recording, other
+            if rel["direction"] == "backward":
+                sampler, original = original, sampler
+            if sampler["title"] != original["title"]:
+                return dict(type="sample", sampler=sampler["title"], original=original["title"],
+                            artist="".join(c.get("name", "") + c.get("joinphrase", "")
+                                           for c in sampler.get("artist-credit", [])))
+    for recording in recordings:
+        for rel in recording.get("relations", []):
+            year = (rel.get("begin") or "")[:4]
+            place = rel.get("place", {}).get("name")
+            if (rel.get("type") == "recorded at" and place and re.fullmatch(r"[1-9]\d{3}", year)
+                    and (not rel.get("end") or rel["end"][:4] == year)):
+                return dict(type="session", title=recording["title"], place=place, year=year)
+    return {}
+
+
+def fetch_liner_notes(request, mb_client=None):
+    kind = request.get("value")
+    entity = {"song": "recording", "album": "release", "artist": "artist"}.get(kind)
+    artist = request.get("artist", "")
+    title = request.get("title", "")
+    tracks = request.get("tracks", [])
+    seconds = request.get("seconds", 0)
+    if (not entity or not isinstance(artist, str) or not 0 < len(artist) <= 240
+            or not isinstance(title, str) or len(title) > 300
+            or (kind != "artist" and not _lyrics_key(title))
+            or (kind == "song" and (not isinstance(seconds, (float, int)) or not 0 < seconds < 86400))
+            or (kind == "album" and (not isinstance(tracks, list) or not 1 <= len(tracks) <= 100))):
+        raise InvalidArgumentError("Invalid liner notes request.")
+    mb = mb_client or MusicBrainzClient(user_agent="ColosseumVinyl/1.0 (https://getcolosseum.com)",
+                                         max_retries=3, timeout=6)
+    base = "https://musicbrainz.org/ws/2/" + entity
+    def lookup(path="", **params):
+        return mb.get_json(base + path + "?" + urllib.parse.urlencode(dict(params, fmt="json")))
+
+    def matches_credit(row):
+        return any(_lyrics_key(c.get("name", "")) == _lyrics_key(artist)
+                   for c in row.get("artist-credit", []))
+
+    if kind == "artist":
+        mbid = request.get("mbid", "")
+        includes = "artist-rels"
+    else:
+        def phrase(text):
+            return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        query = entity + ":" + phrase(title) + " AND artistname:" + phrase(artist)
+        album = request.get("album", "")
+        if kind == "song" and album:
+            query += " AND release:" + phrase(album)
+        if kind == "album":
+            query += " AND tracks:" + str(len(tracks))
+        hits = lookup(query=query, limit=50)
+        matches = []
+        for row in hits.get(entity + "s", []):
+            if _lyrics_key(row["title"]) != _lyrics_key(title) or not matches_credit(row):
+                continue
+            if kind == "song":
+                # False also means unspecified in catalogue data. Only a
+                # positive explicit flag can rule out the clean recording.
+                if request.get("explicit") is True and row.get("disambiguation", "").casefold() == "clean":
+                    continue
+                if (row.get("video") or not row.get("length") or abs(row["length"]/1000 - seconds) > 3
+                        or (album and not any(_lyrics_key(x["title"]) == _lyrics_key(album)
+                                             for x in row.get("releases", [])))):
+                    continue
+            elif row.get("track-count") != len(tracks) or row.get("status") != "Official":
+                continue
+            matches.append(row)
+        if not matches or (kind == "song" and (len(matches) != 1 or hits.get("count", 0) > 50)):
+            return {}
+        mbid = matches[0]["id"]
+        includes = "artist-credits artist-rels work-rels work-level-rels recording-rels place-rels"
+        if kind == "album":
+            includes += " recordings recording-level-rels"
+    if not isinstance(mbid, str) or not MBID_RE.fullmatch(mbid):
+        return {}
+    detail = lookup("/" + mbid, inc=includes)
+    if detail.get("id") != mbid:
+        return {}
+    if kind == "artist":
+        if _lyrics_key(detail.get("name", "")) != _lyrics_key(artist):
+            return {}
+        groups = _liner_artist(detail)
+    elif _lyrics_key(detail["title"]) != _lyrics_key(title) or not matches_credit(detail):
+        return {}
+    elif kind == "album":
+        groups = _liner_album(detail, tracks)
+    else:
+        if detail.get("video") or not detail.get("length") or abs(detail["length"]/1000 - seconds) > 3:
+            return {}
+        groups = _liner_recording(detail)
+    result = {"mbid": mbid, "groups": {k: v[:12] for k, v in groups.items() if v}}
+    # An empty album aggregation may mean a different edition failed sequence validation.
+    if kind != "album" or groups:
+        result["story"] = _liner_story(kind, detail)
+    return result
+
+
+
 def handle(request, client=None, mb_client=None, population_client=None, source_pool_transport=None):
+    if request.get("operation") == "linerNotes":
+        return fetch_liner_notes(request, mb_client)
     if request.get("operation") == "chartWeek":
         return fetch_chart_week(request, client)
     if request.get("operation") == "wikipediaList":

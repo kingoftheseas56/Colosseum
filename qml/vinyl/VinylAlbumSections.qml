@@ -358,5 +358,20 @@ Column {
                 }
             }
         }
+        VinylLinerNotes {
+            id: linerNotes
+            objectName: "vinylAlbumRecordingCredits"
+            width: Math.min(parent.width, 880)
+            kind: "album"
+            query: {
+                const e = root.pageData.shownEdition;
+                if (e.origin !== "youtube-music" || !e.artists?.length
+                        || String(e.sourceAlbum?.type || "").toLowerCase() === "playlist") return null;
+                const tracks = [].concat(...e.discs);
+                if (!tracks.length || tracks.length > 100 || tracks.some(t => !t.seconds)) return null;
+                return {artist: e.artists[0], title: e.name,
+                        tracks: tracks.map(t => ({title: t.title, seconds: t.seconds}))};
+            }
+        }
     }
 }

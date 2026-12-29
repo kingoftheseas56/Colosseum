@@ -109,6 +109,32 @@ TestCase {
         tryCompare(host, 'ready', true);
         // The prototype already handles the HUD's videoRequested signal.
     }
+    function test_linerNotesFollowPlayer() {
+        host.developerStrip = false;
+        const notes = item("vinylRecordingCredits");
+        const scroll = item("vinylSongDetailsScroll");
+        const bar = item("vinylPlayerBar");
+        notes.provider = null;
+        notes.query = {artist: "Eminem", title: "Kill You"};
+        for (const width of [1280, 390]) {
+            host.width = width;
+            host.height = width === 390 ? 844 : 720;
+            scroll.contentY = 0;
+            waitForRendering(host.contentItem);
+            const initialTop = bar.y;
+            const travel = scroll.contentHeight - scroll.height;
+            verify(travel > 0);
+            for (const offset of [0, travel / 2, travel]) {
+                scroll.contentY = offset;
+                fuzzyCompare(bar.y, initialTop - offset, 1);
+                verify(notes.mapToItem(bar, 0, 0).y > bar.height);
+            }
+            verify(notes.mapToItem(host.contentItem, 0, notes.height).y <= host.height);
+        }
+        notes.query = null;
+        compare(scroll.contentY, 0);
+        verify(!scroll.interactive);
+    }
     function cleanup() {
         titlePlay.target = null;
         if (portraitPreview) {

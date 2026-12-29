@@ -2210,6 +2210,7 @@ Item {
             portraitPlayerHeight: root.portraitSongStage ? bar.songHeight : 0
             height: root.fullWindowDetails ? root.height : Math.max(0, root.height - playerInset - y)
             contentBottomInset: root.fullWindowDetails ? playerInset : 0
+            externalPlayerInset: root.fullWindowDetails ? 0 : playerInset
             titleBarHeight: root.fullWindowDetails && !root.videoFullscreen ? songTitle.height : 0
             titleActionsHost: titleBarHeight > 0 ? songTitle.pageActionsHost : null
             visible:root.canEnterVinyl && root.detailView===view;pageData:root.browsingSong && !browseSong.isCurrent ? browseSong : session;browseMode:root.browsingSong && !browseSong.isCurrent;artistNavigationEnabled:true
@@ -2362,6 +2363,7 @@ Item {
         x: root.portraitSongBar ? song.sideInset : root.footerLeft
         y: root.portraitSongStage ? song.y + song.portraitPlayerTop
             : parent.height - height - root.playerBottomMargin
+              - (page === "song" && root.song ? root.song.playerScrollOffset : 0)
               - (root.playerAboveDock ? Math.max(root.shellDockBottomExtent, root.contentBottomInset) : 0)
         width: Math.max(0, parent.width - x - (root.portraitSongBar ? song.sideInset : root.footerMargin))
         portraitLayout: root.portraitSongBar

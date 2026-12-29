@@ -706,6 +706,15 @@ Flickable {
             }
         }
 
+        VinylLinerNotes {
+            objectName: "vinylArtistLinerNotes"
+            x: root.gutter
+            width: Math.min(root.bodyWidth, 880)
+            kind: "artist"
+            query: root.artistData.onlineIdentity?.mbid && root.artistData.name
+                ? {mbid: root.artistData.onlineIdentity.mbid, artist: root.artistData.name} : null
+        }
+
         // Native Colosseum shelf/sidebar overview & See-all compatibility surface
         Column {
             id: body
