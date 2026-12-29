@@ -15,6 +15,7 @@ Item {
     property var sourceInfo: ({})
     property var sourceCandidate: ({})
     property Item overlayParent: null
+    property real popupTop: 0
     property bool panelOpen: false
     property bool localSourceMatches: true
 
@@ -36,7 +37,9 @@ Item {
         overlayParent ? Math.min(panelWidth, Math.max(1, overlayParent.width - panelEdgeMargin * 2))
                       : panelWidth
     readonly property real panelEffectiveHeight:
-        overlayParent ? Math.min(panelMaxHeight,
+        popupTop > 0 && overlayParent ? Math.min(panelMaxHeight, panelHeaderHeight + 1 + bodyFlick.contentHeight,
+                                                Math.max(1, overlayParent.height - popupTop - panelEdgeMargin))
+        : overlayParent ? Math.min(panelMaxHeight,
                                  Math.max(1, Math.min(overlayParent.height - panelEdgeMargin * 2,
                                                      controlTopInOverlay() - panelControlGap - panelEdgeMargin)))
                       : panelMaxHeight
@@ -148,7 +151,7 @@ Item {
             var maxX = Math.max(party.panelEdgeMargin,
                                 overlayParent.width - watchPartyPopover.width - party.panelEdgeMargin)
             watchPartyPopover.x = clampX(desiredX, party.panelEdgeMargin, maxX)
-            watchPartyPopover.y = Math.max(
+            watchPartyPopover.y = party.popupTop > 0 ? party.popupTop : Math.max(
                 party.panelEdgeMargin,
                 controlTopInOverlay() - watchPartyPopover.height - party.panelControlGap)
         } else {
@@ -378,7 +381,7 @@ Item {
         id: watchPartyPanelShadow
         objectName: "watchPartyPanelShadow"
         parent: party.overlayParent ? party.overlayParent : party
-        visible: party.panelOpen
+        visible: party.panelOpen && party.popupTop === 0
         z: party.overlayParent ? 38 : 28
         width: Math.max(0, watchPartyPopover.width - 24)
         height: Math.max(0, watchPartyPopover.height - 6)
@@ -392,7 +395,7 @@ Item {
         id: watchPartyPanelArrow
         objectName: "watchPartyPanelArrow"
         parent: party.overlayParent ? party.overlayParent : party
-        visible: party.panelOpen
+        visible: party.panelOpen && party.popupTop === 0
         z: party.overlayParent ? 39 : 29
         width: 8
         height: 8

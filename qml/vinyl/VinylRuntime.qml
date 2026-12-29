@@ -25,10 +25,13 @@ Item {
     property bool resumePresentationPending: false
     property string universeMusicTitle: ""
     property int externalDetailReturnDepth: -1
+    property string theatreReturnSession: ""
+    signal theatreBackRequested(string sessionId)
     property var vaultMusicRoute: null
     property var vaultMusicLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
     property var availableVaultTracks: ({})
-    readonly property string externalDetailLabel: vaultMusicRoute ? qsTr("Vault") : qsTr("Universe")
+    readonly property string externalDetailLabel: theatreReturnSession ? qsTr("Theatre")
+        : vaultMusicRoute ? qsTr("Vault") : qsTr("Universe")
     readonly property bool externalDetailAtBoundary: externalDetailReturnDepth >= 0
         && routeStack.length === externalDetailReturnDepth
     readonly property bool externalDetailReturnOnBack: externalDetailAtBoundary
@@ -37,6 +40,7 @@ Item {
     signal vaultMusicCopyRequested(string groupKey, string fileId)
     onExternalDetailReturnDepthChanged: {
         if (externalDetailReturnDepth < 0) {
+            theatreReturnSession = ""
             vaultMusicRoute = null
             availableVaultTracks = ({})
         }
@@ -749,7 +753,7 @@ Item {
     function enterDiscoverSearch(online,modeToggle) {
         if(searchOpen) return;
         if(!root.canEnterVinyl){root.resetUnavailableSession();return;}
-        if(page==="home" && worldData.tastePickerOpen) {
+        if(page==="home" && worldData.tastePickerOpen && !theatreReturnSession) {
             Qt.callLater(function() {
                 if(root.page==="home" && !root.searchOpen && worldData.tastePickerOpen)
                     world.focusArtistSearch();
@@ -1659,7 +1663,11 @@ Item {
             restoreAlbumOrigin(origin);
             return true;
         }
-        if(searchOpen) {closeSearch();return true;}
+        if(searchOpen) {
+            closeSearch()
+            if (theatreReturnSession) finishExternalDetailReturn()
+            return true
+        }
         if(!root.canEnterVinyl) {
             if(artistSearchOpen) {artistSearchOpen=false;searchOpen=false;return true;}
             if (finishExternalDetailReturn()) return true
@@ -1742,9 +1750,11 @@ Item {
         return false;
     }
     function finishExternalDetailReturn() {
-        if (!externalDetailAtBoundary) return false
+        if (!externalDetailAtBoundary || (theatreReturnSession && searchOpen)) return false
+        const movie = theatreReturnSession
         externalDetailReturnDepth = -1
-        externalDetailBackRequested()
+        if (movie) theatreBackRequested(movie)
+        else externalDetailBackRequested()
         return true
     }
     // An import reports by state alone: the Library rows, the progress bar and the identity chooser.
@@ -1878,7 +1888,7 @@ Item {
         onQueueRequested: if(root.canEnterVinyl)queuePanel.open()
         onProfileGenerationChanged: {
             root.lastHudPlaybackOccurrence = "";
-            if (root.vaultMusicRoute) root.externalDetailReturnDepth = -1;
+            if (root.vaultMusicRoute || root.theatreReturnSession) root.externalDetailReturnDepth = -1;
             root.browseSpinContext=null;
             root.cancelNamedCollectionOpen();root.namedCollectionReturn=null;
             root.feedbackRequest=null;

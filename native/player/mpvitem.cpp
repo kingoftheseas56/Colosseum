@@ -1,5 +1,6 @@
 // MpvItem implementation — lifted 1:1 from KDE mpvqt's video-player example.
 #include "mpvitem.h"
+#include "mpvoutput.h"
 
 #include <MpvController>
 #include <QCoreApplication>
@@ -151,6 +152,47 @@ qint64 monotonicMillisecondsSinceEpoch() noexcept
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// screenshot-raw belongs to mpv only until the next event. Copy a small
+// video-only image before returning, without touching the QML render surface.
+constexpr quint64 sampleReply = 0x53414d50;
+constexpr quint64 sceneReply = sampleReply + 1;
+QImage videoSample(const mpv_event &event)
+{
+    if (event.error < 0 || !event.data)
+        return {};
+    const auto &result = static_cast<const mpv_event_command *>(event.data)->result;
+    if (result.format != MPV_FORMAT_NODE_MAP || !result.u.list)
+        return {};
+    const auto &map = *result.u.list;
+    qint64 width = 0, height = 0, stride = 0;
+    const mpv_byte_array *pixels = nullptr;
+    QImage::Format format = QImage::Format_Invalid;
+    for (int i = 0; i < map.num; ++i) {
+        const auto key = QByteArrayView(map.keys[i]);
+        const auto &v = map.values[i];
+        if (v.format == MPV_FORMAT_INT64) {
+            if (key == "w") width = v.u.int64;
+            if (key == "h") height = v.u.int64;
+            if (key == "stride") stride = v.u.int64;
+        } else if (key == "data" && v.format == MPV_FORMAT_BYTE_ARRAY) {
+            pixels = v.u.ba;
+        } else if (key == "format" && v.format == MPV_FORMAT_STRING) {
+            const auto fmt = QByteArrayView(v.u.string);
+            if (fmt == "bgr0" || fmt == "bgra") format = QImage::Format_RGB32;
+            if (fmt == "rgb0" || fmt == "rgba") format = QImage::Format_RGBX8888;
+        }
+    }
+    if (!pixels || !pixels->data || format == QImage::Format_Invalid
+        || width <= 0 || height <= 0 || width > 16384 || height > 16384
+        || stride < width * 4 || stride > 131072 || quint64(stride * height) > pixels->size)
+        return {};
+    const QImage borrowed(static_cast<const uchar *>(pixels->data), int(width), int(height),
+                          stride, format);
+    const QSize limit = event.reply_userdata == sceneReply ? QSize(960, 540) : QSize(320, 240);
+    const QSize size = borrowed.size().scaled(limit.boundedTo(borrowed.size()), Qt::KeepAspectRatio);
+    return size == borrowed.size() ? borrowed.copy() : borrowed.scaled(size);
+}
+
 // A second client on the SAME core preserves the native playback event payloads
 // which MpvQt 1.2.0 discards. Do not consume MpvQt's own event queue.
 class PlaybackEvents final : public QObject
@@ -180,6 +222,30 @@ public:
         mpv_destroy(m_client);
     }
 
+    bool sample(bool forScene)
+    {
+        const char *args[]{"screenshot-raw", "video", nullptr};
+        return mpv_command_async(m_client, forScene ? sceneReply : sampleReply, args) >= 0;
+    }
+
+    void watchOutput()
+    {
+        for (const char *key : {"current-vo", "current-gpu-context", "video-params/gamma", "video-target-params/gamma",
+                                "vid", "aid", "current-tracks/audio/codec", "audio-device", "current-ao", "audio-out-params/format",
+                                "volume", "volume-gain", "speed", "pitch", "mute", "af", "lavfi-complex",
+                                "replaygain", "replaygain-fallback",
+                                "audio-spdif", "hdr-compute-peak"}) {
+            if (mpv_observe_property(m_client, 0, key, MPV_FORMAT_STRING) < 0)
+                qWarning() << "[player] unavailable output observation" << key;
+        }
+    }
+
+    void watchDevices()
+    {
+        if (!m_watchingDevices)
+            m_watchingDevices = mpv_observe_property(m_client, 1, "audio-device-list", MPV_FORMAT_NODE) >= 0;
+    }
+
     void drain()
     {
         for (;;) {
@@ -191,6 +257,7 @@ public:
     }
 
 private:
+    bool m_watchingDevices{false};
     mpv_handle *m_client{nullptr};
     std::function<void(const mpv_event &)> m_handler;
 };
@@ -454,11 +521,51 @@ void MpvItem::refreshDecodedDimensions()
     }, Qt::QueuedConnection);
 }
 
+bool MpvItem::requestVideoSample(bool forScene)
+{
+    if (m_samplingVideo || m_currentUrl.isEmpty())
+        return false;
+    const auto state = m_decodeEvents;
+    m_samplingVideo = QMetaObject::invokeMethod(mpvController(), [state, generation = m_decodeGeneration, forScene] {
+        QMutexLocker lock(&state->lifetime);
+        if (!state->target)
+            return;
+        auto *events = static_cast<PlaybackEvents *>(state->eventSource);
+        if (events && state->loaded && state->started && state->generation == generation
+            && events->sample(forScene))
+            return;
+        QMetaObject::invokeMethod(state->target, [item = state->target] {
+            item->m_samplingVideo = false;
+            Q_EMIT item->videoSampleReady({});
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+    return m_samplingVideo;
+}
+
 void MpvItem::handlePlaybackEvent(const mpv_event &event)
 {
     Q_ASSERT(QThread::currentThread() == m_decodeWorker);
     auto &state = *m_decodeEvents;
     const auto generation = state.generation;
+    if (event.event_id == MPV_EVENT_COMMAND_REPLY
+        && (event.reply_userdata == sampleReply || event.reply_userdata == sceneReply)) {
+        QMetaObject::invokeMethod(this, [this, generation, image = videoSample(event)] {
+            m_samplingVideo = false;
+            Q_EMIT videoSampleReady(generation == m_decodeGeneration ? image : QImage());
+        }, Qt::QueuedConnection);
+        return;
+    }
+    if (state.output && event.event_id == MPV_EVENT_PROPERTY_CHANGE && event.reply_userdata == 1) {
+        // First notification is the initial snapshot. Hotplug invalidates
+        // receiver confirmation even when the configured device name persists.
+        if (state.haveDeviceList)
+            state.output->deviceChanged = true;
+        state.haveDeviceList = true;
+    }
+    if (state.output && (event.event_id == MPV_EVENT_PROPERTY_CHANGE
+                         || event.event_id == MPV_EVENT_AUDIO_RECONFIG
+                         || event.event_id == MPV_EVENT_PLAYBACK_RESTART))
+        syncOutput();
     if (event.event_id == MPV_EVENT_START_FILE) {
         state.streamEntry = static_cast<mpv_event_start_file *>(event.data)->playlist_entry_id;
         // Preserve mpv's playlist expansion/automatic advancement within this
@@ -494,6 +601,7 @@ void MpvItem::handlePlaybackEvent(const mpv_event &event)
         state.started = false;
         state.loaded = false;
         state.reconfigured = false;
+        syncOutput();
         const QString reason = end.reason == MPV_END_FILE_REASON_EOF ? QStringLiteral("eof")
             : end.reason == MPV_END_FILE_REASON_STOP ? QStringLiteral("stop")
             : end.reason == MPV_END_FILE_REASON_ERROR ? QStringLiteral("error") : QString();
@@ -538,6 +646,7 @@ void MpvItem::handlePlaybackEvent(const mpv_event &event)
         return;
     if (event.event_id == MPV_EVENT_FILE_LOADED) {
         state.loaded = true;
+        syncOutput();
         emitNativePlaybackEvent(QStringLiteral("loaded"), state.streamEntry, generation);
         QMetaObject::invokeMethod(this, [this, generation] {
             if (generation == m_decodeGeneration) {
@@ -562,6 +671,7 @@ void MpvItem::handlePlaybackEvent(const mpv_event &event)
         }
     } else if (event.event_id == MPV_EVENT_VIDEO_RECONFIG) {
         state.reconfigured = true;
+        syncOutput();
         refreshDecodedDimensions();
         QMetaObject::invokeMethod(this, [this, generation] {
             if (generation == m_decodeGeneration)
@@ -983,6 +1093,11 @@ void MpvItem::issueLoadFile(const QString &file)
         state->loaded = false;
         state->reconfigured = false;
         state->reopenSeekSerial = 0;
+        if (state->output) {
+            QMutexLocker lock(&state->lifetime);
+            if (state->target)
+                state->target->syncOutput();
+        }
         const auto result = controller->command(loadCommand(controller, path)).toMap();
         state->expectedEntry = result.value(QStringLiteral("playlist_entry_id"), -1).toLongLong();
         // Older libmpv versions do not return the inserted id. loadfile is
@@ -1022,6 +1137,55 @@ void MpvItem::restoreVideoSurface()
     // MpvQt owns the desktop QQuickItem surface lifecycle.
 }
 
+bool MpvItem::configureOutput(const QString &video, const QString &device, const QStringList &codecs)
+{
+    if (video != "default" && video != "hdr" && video != "sdr")
+        return false;
+    static const QStringList supported{"ac3", "eac3", "dts", "dts-hd", "truehd"};
+    for (const auto &codec : codecs) {
+        if (!supported.contains(codec) || codecs.count(codec) != 1)
+            return false;
+    }
+    m_outputConfigured = true;
+    const auto state = m_decodeEvents;
+    QMetaObject::invokeMethod(mpvController(), [state, video, device, codecs] {
+        QMutexLocker lock(&state->lifetime);
+        if (!state->target)
+            return;
+        if (!state->output) {
+            state->output = std::make_shared<MpvOutput::Policy>();
+            static_cast<PlaybackEvents *>(state->eventSource)->watchOutput();
+        }
+        if (!codecs.isEmpty() && !device.isEmpty() && device != "auto")
+            static_cast<PlaybackEvents *>(state->eventSource)->watchDevices();
+        state->output->configure({video, device, codecs});
+        state->target->syncOutput();
+    }, Qt::QueuedConnection);
+    return true;
+}
+
+// Called under the same lifetime fence and on the same thread as loadfile.
+// Read the core here, never combine cached GUI observations across generations.
+void MpvItem::syncOutput()
+{
+    auto &state = *m_decodeEvents;
+    if (!state.output)
+        return;
+    MpvOutput::Core core{mpvController()->mpv()};
+    auto status = state.output->sync(core, state.loaded && state.started);
+    const auto generation = state.generation;
+    status.insert(QStringLiteral("generation"), generation);
+    if (status == state.lastOutput)
+        return;
+    state.lastOutput = status;
+    QMetaObject::invokeMethod(this, [this, generation, status] {
+        if (generation == m_decodeGeneration && status != m_outputStatus) {
+            m_outputStatus = status;
+            Q_EMIT outputStatusChanged();
+        }
+    }, Qt::QueuedConnection);
+}
+
 void MpvItem::applyPlaybackProfile()
 {
     setProperty(QStringLiteral("scale"), QStringLiteral("bilinear"));
@@ -1036,6 +1200,26 @@ void MpvItem::applyPlaybackProfile()
 
 void MpvItem::refreshAudioOutput()
 {
+    if (m_outputConfigured) {
+        const auto state = m_decodeEvents;
+        auto *controller = mpvController();
+        QMetaObject::invokeMethod(controller, [state, controller] {
+            QMutexLocker lock(&state->lifetime);
+            if (!state->target || !state->output)
+                return;
+            // Revoking an active allow-list already reopens the track.
+            const bool reopening = state->output->managesAudio();
+            state->output->deviceChanged = true;
+            state->target->syncOutput();
+            if (!reopening && state->loaded) {
+                MpvOutput::Core core{controller->mpv()};
+                const auto track = core.read("aid");
+                if (track.toInt() > 0 && core.write("aid", "no") && !core.write("aid", track))
+                    qWarning() << "[player] could not restore audio track" << track;
+            }
+        }, Qt::QueuedConnection);
+        return;
+    }
     const QString aid = audioTrack();
     if (aid.isEmpty())
         return;
@@ -1089,6 +1273,7 @@ void MpvItem::seekExactTracked(double seconds, quint64 requestSerial)
                     state->expectedEntry = -1;
                     state->acceptNextEntry = state->started = state->loaded = state->reconfigured = false;
                     state->reopenSeekSerial = requestSerial;
+                    targetItem->syncOutput();
                     const auto result = controller->command(loadCommand(
                         controller, resource, QStringLiteral("start=%1").arg(target, 0, 'f', 3)));
                     state->expectedEntry = result.toMap().value(QStringLiteral("playlist_entry_id"), -1).toLongLong();

@@ -26,6 +26,7 @@ public:
     bool expired = false;
     bool retryable = false;
     QList<PlayerExternalSubtitle> subtitles;
+    bool singleMediaSource = false;
     bool ok() const { return error.isEmpty() && !url.isEmpty(); }
   };
   using Callback = std::function<void(Result)>;

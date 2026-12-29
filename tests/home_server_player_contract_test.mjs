@@ -31,6 +31,33 @@ function extractedFunction(name, marker = `function ${name}(`) {
 }
 
 const key = 'home-server:server-uuid:ItemCase:VersionCase';
+test('Scene uses only current player ranges and matching server metadata', () => {
+  const root = {
+    mediaMetadata: { id: 'tt1234567', jellyfinItemId: 'foreign', jellyfinSegments: [{}],
+      playerSegments: [{ type: 'foreign' }], sceneServerIdentity: { imdbId: 'tt9999999' } },
+    skipSegments: [{ kind: 'intro', startSec: 1.25, endSec: 9 }],
+    homePlaybackKey: key,
+    homePlaybackContextCurrent: () => false,
+    currentStreamCandidate: () => ({ homeServer: true, infoHash: key, homeIdentity: { imdbId: 'tt1234567' } }),
+    homeServerIdentityMetadata: value => value,
+  };
+  const context = vm.createContext({ root, sourceKey: key, serverFacts: {
+    jellyfinItemId: 'verified', jellyfinSegments: [{ itemId: 'verified', startMs: 9000, endMs: 15000 }],
+  } });
+  const read = vm.runInContext(`(${extractedFunction('metadata')})`, context);
+  const local = read();
+  assert.equal(local.jellyfinItemId, undefined);
+  assert.equal(local.jellyfinSegments, undefined);
+  assert.equal(local.sceneServerIdentity, undefined);
+  assert.deepEqual({ ...local.playerSegments[0] }, { type: 'intro', startMs: 1250, endMs: 9000 });
+  root.homePlaybackContextCurrent = () => true;
+  const live = read();
+  assert.equal(live.sceneServerIdentity.imdbId, 'tt1234567');
+  assert.equal(live.jellyfinSegments[0].itemId, 'verified');
+  context.sourceKey = 'other-version';
+  assert.equal(read().jellyfinItemId, undefined);
+  assert.equal(root.mediaMetadata.jellyfinItemId, 'foreign');
+});
 const home = () => ({ infoHash: key, homeServer: true, canonicalId: 'tt1234567:2:3',
   connectionId: 'server-uuid', itemId: 'ItemCase', versionId: 'VersionCase',
   sourceName: 'Your server · Living room', addonId: 'home-server:server-uuid',
@@ -69,7 +96,7 @@ function session(os = 'android') {
     recoveryResumePending: false, recoveryPositionSec: -1,
     wakeReconnectLastTickAt: 1, wakeReconnectGapSeconds: 30,
     subStreamId: '', subStreamType: '', hydrateGen: 0,
-    isStreamDead: () => false, updateMediaSubtitle: noop, clearStreamRouteRestore: noop,
+    isStreamDead: () => false, updateMediaSubtitle: noop, clearStreamRouteRestore: noop, clearStreamPreview: noop,
     resetRecoveryWatch: noop, closeMenus: noop, wakeChrome: noop, forceActiveFocus: noop,
     recordProgress: noop, clearAbLoop: noop, cancelSleepTimer: noop,
     resetSkipSegments: noop, resetTrackAutomation: noop, cancelUpNext: noop,

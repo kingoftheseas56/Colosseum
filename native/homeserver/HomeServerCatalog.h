@@ -13,6 +13,7 @@ QJsonObject normalizePlexItem(const QJsonObject &raw, const QJsonObject &library
 QJsonArray inheritSeriesIdentity(QJsonArray items);
 bool identitiesMatch(const QJsonObject &a, const QJsonObject &b);
 QString canonicalVideoId(const QJsonObject &item);
+QJsonObject playbackIdentity(const QJsonObject &item);
 QVariantList matchingSources(QJsonArray items, QVariantMap identity, QJsonObject connection);
 }
 

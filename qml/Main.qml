@@ -1567,6 +1567,11 @@ Window {
         function onExternalDetailBackRequested() {
             if (!win.returnToVault("vinyl")) win.restoreUniverseFromVinyl()
         }
+        function onTheatreBackRequested(sessionId) {
+            if (win.vinylProfileActive && sessionId === win.warmPlayerSessionId
+                    && Sessions.get(sessionId)?.contentKind === "movie")
+                Sessions.switchTo(sessionId)
+        }
         function onVaultMusicCopyRequested(groupKey, fileId) {
             if (!win.vaultReturnIs("vinyl") || !win.vinylProfileActive) return
             const path = VaultLibrary.availableMusicPath(groupKey, fileId)
@@ -3940,6 +3945,18 @@ Window {
             }, pending.item.title, false)
         }
     }
+    function openSceneVinyl(target) {
+        if (!target || !vinylEnabled || !vinylProfileActive || !playerOpen) return
+        const active = Sessions.get(Sessions.activeId)
+        if (!active || active.contentKind !== "movie") return
+        const query = String(target.query || "").trim()
+        const track = target.record?.tracks?.[target.trackIndex]
+        if (!query && (!track || target.record.origin !== "local" || track.id !== target.trackId)) return
+        // Capture and suspend through the normal movie session before changing worlds.
+        // A delayed dock flight could otherwise park the incoming Vinyl session instead.
+        Sessions.switchTo("")
+        win.openUniverseVinyl({ sceneSong: target, movieSession: active.id }, query || track.title, false)
+    }
     function openUniverseVinyl(target, title, keepUniverse) {
         if (!vinylEnabled || !vinylProfileActive) return
         if (guardNamedCollectionsNavigation(function() { win.openUniverseVinyl(target, title, keepUniverse) })) return
@@ -3965,8 +3982,23 @@ Window {
             vinylWorld.externalDetailReturnDepth = vinylWorld.routeStack.length
         if (!vinylWorld.canEnterVinyl) return
         const target = pendingUniverseVinyl.target
-        vinylWorld.activateItem(target)
         pendingUniverseVinyl = null
+        if (target.sceneSong) {
+            const song = target.sceneSong
+            if (target.movieSession !== win.warmPlayerSessionId) return
+            if (vinylWorld.searchOpen) vinylWorld.closeSearch()
+            vinylWorld.externalDetailReturnDepth = -1
+            vinylWorld.theatreReturnSession = target.movieSession
+            vinylWorld.externalDetailReturnDepth = vinylWorld.routeStack.length
+            if (song.record) {
+                vinylWorld.activateItem(song, true)
+            } else {
+                vinylWorld.enterDiscoverSearch(true, false)
+                if (vinylWorld.searchPage) vinylWorld.searchPage.fillAndSearch(song.query)
+            }
+        } else {
+            vinylWorld.activateItem(target)
+        }
     }
     function restoreUniverseFromVinyl() {
         if (!universeLayer.active || !universeLayer.parkedForVinyl) return false
@@ -7687,6 +7719,8 @@ Window {
             if (item.playbackRequested)
                 item.playbackRequested.connect(function() { win.claimAudio("theatre") })
             item.backRequested.connect(win.minimizePlayer)
+            if (item.sceneVinylRequested)
+                item.sceneVinylRequested.connect(win.openSceneVinyl)
             if (item.manualSourceRequested)
                 item.manualSourceRequested.connect(win.chooseSmartPickSourceManually)
             item.minimizeRequested.connect(win.minimizePlayer)

@@ -32,6 +32,10 @@ Item {
             return "<path d=\"M4 10v4h4l5 4V6l-5 4ZM17 9l5 6M22 9l-5 6\"/>";
         case "video":
             return "<rect x=\"3\" y=\"5\" width=\"13\" height=\"14\" rx=\"3\"/><path d=\"m16 9 5-3v12l-5-3z\"/>";
+        case "seekBack":
+            return '<path d="M12 5.7 2.5 12l9.5 6.3z M21.5 5.7 12 12l9.5 6.3z" fill="ICON_COLOR" stroke-width="1.25"/>';
+        case "seekForward":
+            return '<path d="M2.5 5.7 12 12l-9.5 6.3z M12 5.7l9.5 6.3-9.5 6.3z" fill="ICON_COLOR" stroke-width="1.25"/>';
         case "previous":
             return "<path d=\"M18.5 5.5v13l-10-6.5z\" fill=\"ICON_COLOR\" stroke=\"none\"/><path d=\"M5 5v14\"/>";
         case "playViewed":

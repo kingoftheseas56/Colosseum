@@ -3,6 +3,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QUuid>
 #include <QUrlQuery>
 #include <QScopedValueRollback>
 #include "player/playerbackendcontract.h"
@@ -474,6 +476,67 @@ void HomeServerService::cancelBackend(QObject *backend, bool stop) {
 }
 
 void HomeServerService::cancelPlayback(QObject *backend) { if (backend) cancelBackend(backend, true); }
+
+namespace {
+QString jellyfinGuid(QString id) {
+    static const QRegularExpression guid(
+        QStringLiteral(R"(\A(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\z)"));
+    id = id.toLower();
+    if (!guid.match(id).hasMatch()) return {};
+    id.remove('-');
+    return id == QString(32, '0') ? QString() : id;
+}
+
+QVariantList sceneSegments(const QJsonArray &items, const QString &itemId, qint64 durationMs) {
+    static const QStringList types{"intro", "outro", "recap", "preview", "commercial"};
+    QVariantList segments;
+    if (items.size() > 512) return {};
+    for (const auto &value : items) {
+        const auto row = value.toObject();
+        const auto type = row.value("Type").toString().toLower();
+        if (!types.contains(type) || jellyfinGuid(row.value("ItemId").toString()) != itemId) continue;
+        const auto start = row.value("StartTicks").toInteger(-1);
+        const auto end = row.value("EndTicks").toInteger(-1);
+        if (start < 0 || end / 10000 <= start / 10000 || end / 10000 > durationMs) continue;
+        segments.append(QVariantMap{{"itemId", itemId}, {"type", type},
+                                    {"startMs", start / 10000}, {"endMs", end / 10000}});
+    }
+    return segments;
+}
+}
+
+QString HomeServerService::requestSceneSegments(QObject *backend, const QString &sourceKey) {
+    auto playback = m_playbacks.find(backend);
+    if (!backend || playback == m_playbacks.end() || playback->sourceKey != sourceKey
+        || playback->profileGeneration != m_profileGeneration || !playback->started || playback->ended
+        || playback->connection.value("provider") != "jellyfin" || playback->token.isEmpty()
+        || m_expired.contains(playback->connectionId)) return {};
+
+    // Jellyfin indexes segments by item, so neither the catalogue nor PlaybackInfo
+    // may leave a choice of cuts for the same item.
+    const auto versions = playback->item.value("versions").toArray();
+    const auto itemId = jellyfinGuid(playback->item.value("id").toString());
+    if (itemId.isEmpty() || versions.size() != 1 || !playback->resolved.singleMediaSource
+        || versions.first().toObject().value("id") != playback->resolved.mediaSourceId) return {};
+
+    const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    playback->sceneRequestId = requestId;
+    const auto origin = QUrl(playback->connection.value("origin").toString(), QUrl::StrictMode);
+    m_dataClient.request("jellyfin", origin, "MediaSegments/" + itemId, "GET", playback->token, {},
+        [this, guard = QPointer<QObject>(backend), requestId, itemId](HomeServerClient::Response response) {
+        if (!guard) return;
+        const auto current = m_playbacks.constFind(guard.data());
+        if (current == m_playbacks.cend() || current->sceneRequestId != requestId
+            || current->profileGeneration != m_profileGeneration || current->ended
+            || m_expired.contains(current->connectionId)) return;
+        auto metadata = HomeServerCatalog::playbackIdentity(current->item).toVariantMap();
+        metadata.insert("jellyfinItemId", itemId);
+        const auto items = response.ok() ? response.body.toObject().value("Items").toArray() : QJsonArray{};
+        metadata.insert("jellyfinSegments", sceneSegments(items, itemId, current->state.durationMs));
+        emit sceneSegmentsReady(requestId, metadata);
+    });
+    return requestId;
+}
 
 void HomeServerService::cancelPlaybacks(const QString &connectionId) {
     QSet<QObject *> backends;

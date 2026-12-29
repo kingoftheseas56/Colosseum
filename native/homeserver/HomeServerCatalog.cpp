@@ -130,6 +130,8 @@ QString encoded(QString value) { return QString::fromLatin1(QUrl::toPercentEncod
 }
 
 namespace HomeServerCatalog {
+QJsonObject playbackIdentity(const QJsonObject &item) { return identity(item); }
+
 QJsonObject normalizeJellyfinItem(const QJsonObject &raw, const QJsonObject &library) {
     const QHash<QString, QString> kinds{{"Movie","movie"},{"Series","series"},{"Season","season"},{"Episode","episode"}};
     const auto kind = kinds.value(raw.value("Type").toString()); const auto id = identifier(raw.value("Id"));

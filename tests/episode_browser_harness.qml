@@ -51,9 +51,9 @@ QtObject {
 
         // --- episodesFor: filter + order + id fallback construction ---
         var vids2 = [
-            { season: 1, episode: 2, name: "Two", id: "tt1:1:2" },
+            { season: 1, episode: 2, name: "Two", id: "tt1:1:2", thumbnail: "two.jpg", overview: "Second story" },
             { season: 2, episode: 1, name: "Other" },
-            { season: 1, episode: 1, title: "One" }        // no id, no name -> title, built id
+            { season: 1, episode: 1, title: "One", description: "First story" }
         ]
         var eps = EB.episodesFor(vids2, 1, "tt1")
         if (eps.length !== 2)
@@ -77,6 +77,11 @@ QtObject {
             throw new Error("queueFrom titles must be 'Show - SxEy', got " + q[1].title)
         if (q[0].backdrop !== "http://art/backdrop.jpg")
             throw new Error("queueFrom must carry the backdrop")
+        var restored = EB.floorRows(q)
+        if (restored[1].thumbnail !== "two.jpg" || restored[1].description !== "Second story"
+                || restored[1].title !== "Two" || restored[0].description !== "First story"
+                || restored[0].thumbnail !== "")
+            throw new Error("episode still, synopsis and title must follow their own row through sorting and queue playback")
 
         // --- floorRows: the traveling queue rendered without any fetch ---
         var floor = EB.floorRows([

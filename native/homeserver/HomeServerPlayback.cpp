@@ -576,6 +576,7 @@ void HomeServerPlaybackJob::jellyfin() {
         r.url = url.toString(QUrl::FullyEncoded);
         r.headers = playbackHeaders();
         r.mediaSourceId = selected;
+        r.singleMediaSource = response.value("MediaSources").toArray().size() == 1;
         r.playSessionId = playSession;
         r.playMethod = method;
         r.transcoded = transcoded;

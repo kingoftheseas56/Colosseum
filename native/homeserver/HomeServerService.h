@@ -79,6 +79,7 @@ public:
                                   qint64 resumeMs = 0, bool forceTranscode = false,
                                   bool reconnect = false);
     Q_INVOKABLE void cancelPlayback(QObject *backend);
+    Q_INVOKABLE QString requestSceneSegments(QObject *backend, const QString &sourceKey);
     Q_INVOKABLE void reportPlayback(QObject *backend, const QString &sourceKey,
                                     qint64 positionMs, qint64 durationMs,
                                     bool paused, const QString &event);
@@ -91,6 +92,7 @@ signals:
     void profileChanged();
     void connectionAdded(const QString &id);
     void playbackResolved(const QString &sourceKey, bool transcoded);
+    void sceneSegmentsReady(const QString &requestId, const QVariantMap &metadata);
     void playbackFailed(const QString &sourceKey, const QString &message, bool retryable);
 
 private:
@@ -125,6 +127,7 @@ private:
         bool ended = false;
         QJsonObject connection;
         QString token;
+        QString sceneRequestId;
     };
     struct Report {
         QJsonObject connection, item;

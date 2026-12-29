@@ -1763,6 +1763,83 @@ if(UNIX AND NOT APPLE)
         APPEND PROPERTY LABELS "requires-x11")
 endif()
 
+add_executable(theatre_scene_test auto/player/scene/scene_test.cpp)
+target_include_directories(theatre_scene_test PRIVATE "${COLOSSEUM_NATIVE_DIR}/player/scene")
+if(TARGET theatre_scene)
+    target_compile_definitions(theatre_scene_test PRIVATE COLOSSEUM_SCENE_RECOGNITION=1)
+    target_link_libraries(theatre_scene_test PRIVATE theatre_scene)
+else()
+    find_package(Threads REQUIRED)
+    target_sources(theatre_scene_test PRIVATE "${COLOSSEUM_NATIVE_DIR}/player/scene/SceneRecognition.cpp")
+    target_link_libraries(theatre_scene_test PRIVATE Threads::Threads)
+endif()
+add_test(NAME colosseum.theatre.scene COMMAND theatre_scene_test)
+
+if(TARGET theatre_scene_services)
+    foreach(service IN ITEMS audio facts visual credits people soundtrack identity)
+        if(service STREQUAL "visual")
+            set(scene_test_source visual/visual_test.cpp)
+        elseif(service MATCHES "^(credits|people|soundtrack|identity)$")
+            set(scene_test_source scene_${service}_test.cpp)
+        else()
+            set(scene_test_source ${service}/scene_${service}_test.cpp)
+        endif()
+        set(scene_target theatre_scene_${service}_test)
+        add_executable(${scene_target} auto/player/scene/${scene_test_source})
+        target_include_directories(${scene_target} PRIVATE "${COLOSSEUM_NATIVE_DIR}/player/scene")
+        target_link_libraries(${scene_target} PRIVATE theatre_scene_services Qt6::Core Qt6::Gui
+            Qt6::Network Qt6::Concurrent Qt6::Test)
+        if(TARGET theatre_scene)
+            target_compile_definitions(${scene_target} PRIVATE COLOSSEUM_SCENE_RECOGNITION=1)
+        endif()
+        set_target_properties(${scene_target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+        add_test(NAME colosseum.theatre.scene_${service} COMMAND ${scene_target})
+    endforeach()
+endif()
+
+foreach(_test IN ITEMS timing application preview)
+    set(_target "tst_theatre_${_test}")
+    if(_test STREQUAL "preview")
+        add_executable(${_target} auto/player/preview/preview.cpp
+            "${COLOSSEUM_NATIVE_DIR}/player/seekthumbnailer.cpp"
+            "${COLOSSEUM_NATIVE_DIR}/player/mpvitem.cpp"
+            "${COLOSSEUM_NATIVE_DIR}/player/mpvproperties.h")
+        target_link_libraries(${_target} PRIVATE Qt6::Network MpvQt::MpvQt)
+    else()
+        add_executable(${_target} auto/player/subsync/${_test}.cpp
+            "${COLOSSEUM_NATIVE_DIR}/player/subsync/ReferenceSync.cpp"
+            "${COLOSSEUM_NATIVE_DIR}/player/subtitlesidecar.cpp")
+        target_link_libraries(${_target} PRIVATE Qt6::Concurrent)
+    endif()
+    target_include_directories(${_target} PRIVATE "${COLOSSEUM_NATIVE_DIR}/player")
+    target_link_libraries(${_target} PRIVATE Qt6::Quick)
+    target_compile_options(${_target} PRIVATE "$<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>")
+    set_target_properties(${_target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+    add_test(NAME colosseum.theatre.${_test} COMMAND ${_target})
+    set_tests_properties(colosseum.theatre.${_test} PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
+add_executable(tst_mpvoutput
+    auto/player/tst_mpvoutput.cpp
+    "${COLOSSEUM_NATIVE_DIR}/player/mpvitem.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/player/mpvitem.h"
+    "${COLOSSEUM_NATIVE_DIR}/player/mpvproperties.h"
+    "${COLOSSEUM_NATIVE_DIR}/player/mpvoutput.h")
+target_include_directories(tst_mpvoutput PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_compile_definitions(tst_mpvoutput PRIVATE
+    VAULT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/vault")
+target_link_libraries(tst_mpvoutput PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick Qt6::Test MpvQt::MpvQt)
+set_target_properties(tst_mpvoutput PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+add_test(NAME colosseum.qttest.mpvoutput COMMAND tst_mpvoutput)
+set_tests_properties(colosseum.qttest.mpvoutput PROPERTIES
+    LABELS "unit;qttest" ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1" TIMEOUT 90)
+if(UNIX AND NOT APPLE)
+    set_property(TEST colosseum.qttest.mpvoutput APPEND PROPERTY LABELS "requires-x11")
+endif()
+
 # ── Window-set-state bridge command (Agent Visibility Phase 2, Slice J1-Tray-Bridge,
 #    2026-08-14) ─────────────────────────────────────────────────────────────────────
 # Drives the REAL LanistaServer::dispatch() path — including its central Drive gate — over a

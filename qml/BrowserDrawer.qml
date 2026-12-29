@@ -18,6 +18,7 @@ Item {
     z: 55   // above chrome, below the ? shortcuts sheet (60)
 
     property bool open: false
+    property Item glassBackdrop: null
     property bool compactPanel: false
     // inputs from the player
     property var queue: []                // traveling episodeQueue (instant floor)
@@ -165,6 +166,7 @@ Item {
         if (typeof Extensions !== "undefined")
             TheatreApi.setExtensions(Extensions.installed())
         TheatreApi.loadMeta("series", rootId, function(meta) {
+            if (EpisodeBrowser.seriesRootId(drawer.nowId) !== rootId) return
             var vids = (meta && meta.videos && meta.videos.length) ? meta.videos : []
             if (vids.length) {
                 drawer.videos = vids
@@ -223,16 +225,31 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: drawer.compactPanel ? parent.width
+        width: drawer.glassBackdrop ? Math.min(parent.width, Math.max(380, Math.min(460, Math.round(parent.width * 0.32))))
+             : drawer.compactPanel ? parent.width
              : Math.min(parent.width, Math.max(480, Math.min(620, Math.round(parent.width * 0.40))))
-        color: Qt.rgba(0.04, 0.05, 0.07, 0.94)
-        border.width: 1
+        color: drawer.glassBackdrop ? "transparent" : Qt.rgba(0.04, 0.05, 0.07, 0.94)
+        border.width: drawer.glassBackdrop ? 0 : 1
         border.color: Qt.rgba(1, 1, 1, 0.10)
+
+        // Match Vault's inset glass. Only the episode/source list uses this
+        // surface. The video and both HUDs remain full size underneath.
+        Loader {
+            anchors.fill: parent
+            active: drawer.open && !!drawer.glassBackdrop
+            sourceComponent: Glass {
+                backdrop: drawer.glassBackdrop
+                radius: theme.vaultRadius
+                blurMax: 26
+                scrim: drawer.tab === "episodes" ? 0.42 : 0.16
+                track: panel.x + panel.y + drawer.x + drawer.y
+            }
+        }
 
         // slide-in (house motion): bind the offset to open-state, animate the transition.
         transform: Translate {
             id: slide
-            x: drawer.open ? 0 : panel.width
+            x: drawer.open || drawer.glassBackdrop ? 0 : panel.width
             Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
         }
 
@@ -263,7 +280,7 @@ Item {
                 Rectangle {
                     id: closeDrawer
                     objectName: "playerBrowserCloseButton"
-                    visible: drawer.compactPanel
+                    visible: drawer.compactPanel || !!drawer.glassBackdrop
                     anchors.right: parent.right
                     width: 48
                     height: 48
@@ -380,6 +397,7 @@ Item {
         // ---- EPISODES list ----
         ListView {
             id: episodeList
+            objectName: "playerEpisodeList"
             visible: drawer.tab === "episodes"
             anchors.top: header.bottom
             anchors.topMargin: 10
@@ -390,14 +408,19 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: HouseScrollBar { flick: episodeList }
-            model: drawer.episodeRows
+            model: drawer.open && visible ? drawer.episodeRows : []
             focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
             Keys.onPressed: function(event) { episodeKeyboard.handle(event) }
             delegate: Item {
                 id: epRow
                 required property var modelData
+                readonly property string still: TheatreApi.normalizeArtUrl(modelData.thumbnail)
+                readonly property bool showStill: still.length > 0 && width >= 280 && !stillImage.exhausted
+                readonly property bool detailed: showStill || modelData.description.length > 0
                 width: ListView.view.width
-                height: 46
+                height: detailed ? Math.max(stillImage.visible ? stillImage.height : 0, episodeCopy.height) + 22 : 46
+                Accessible.name: episodeTitle.text
+                Accessible.description: modelData.description
                 readonly property var st: {
                     var _poke = drawer.progressRev
                     return EpisodeBrowser.rowState(
@@ -415,35 +438,57 @@ Item {
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     color: theme.gold
                 }
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12; anchors.rightMargin: 12
-                    spacing: 10
+                RoundedPosterImage {
+                    id: stillImage
+                    objectName: "playerEpisodeStill"
+                    visible: epRow.showStill
+                    x: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(148, Math.round(epRow.width * 0.35))
+                    height: Math.round(width * 9 / 16)
+                    radius: 8
+                    sources: epRow.still.length ? [epRow.still] : []
+                    hovered: epMa.containsMouse
+                }
+                Column {
+                    id: episodeCopy
+                    x: epRow.showStill ? stillImage.x + stillImage.width + 12 : 12
+                    width: parent.width - x - 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
                     Text {
-                        width: 30
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "E" + epRow.modelData.num
-                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 11
-                    }
-                    Text {
-                        width: parent.width - 30 - 56 - 20
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: epRow.modelData.title
+                        id: episodeTitle
+                        width: parent.width
+                        text: "E" + epRow.modelData.num + "  ·  " + epRow.modelData.title
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
-                        color: epRow.st.state === "now" ? "#f0e6c8"
-                             : epRow.st.state === "watched" ? theme.inkDimmer : theme.ink
-                        font.family: theme.ui; font.pixelSize: 13
+                        color: epRow.st.state === "now" ? theme.gold : theme.ink
+                        font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
                     }
+                    Text {
+                        objectName: "playerEpisodeSynopsis"
+                        width: parent.width
+                        text: epRow.modelData.description
+                        visible: text.length > 0
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: epMa.containsMouse || (episodeList.activeFocus && epRow.ListView.isCurrentItem) ? 2147483647 : 3
+                        elide: Text.ElideRight
+                        color: "#dcffffff"
+                        font.family: theme.ui; font.pixelSize: 12
+                    }
+                }
+                Rectangle {
+                    visible: epRow.st.frac > 0
+                    x: 12
+                    y: epRow.showStill ? stillImage.y + stillImage.height - 3 : parent.height - 5
+                    width: epRow.showStill ? stillImage.width : episodeCopy.width
+                    height: 3; radius: 2
+                    color: "#80000000"
                     Rectangle {
-                        width: 46; height: 3; radius: 2
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: Qt.rgba(1, 1, 1, 0.10)
-                        Rectangle {
-                            width: parent.width * epRow.st.frac
-                            anchors.left: parent.left
-                            anchors.top: parent.top; anchors.bottom: parent.bottom
-                            radius: 2; color: theme.gold
-                        }
+                        width: parent.width * Math.min(1, epRow.st.frac)
+                        height: parent.height
+                        radius: 2; color: theme.gold
                     }
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1

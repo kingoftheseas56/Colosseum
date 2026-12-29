@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 // Match the built-in module sealed by the native shell before lazy player loading.
 import QtQuick 6
 import QtQuick.Window
+import "comicreader" as Reader
 import QtCore
 import QtQuick.Controls.Basic
 import Colosseum.Player
@@ -57,6 +58,7 @@ Item {
     readonly property bool playbackPaused: mpv.pause
     property bool audioHandoffPaused: false
     signal playbackRequested()
+    signal sceneVinylRequested(var target)
     signal manualSourceRequested()
     // Search begins before any media session or stream candidate exists.
     property bool smartPickLoading: false
@@ -211,6 +213,7 @@ Item {
     property string traktTitle: ""
     property string traktType: ""
     onMediaIdChanged: {
+        root.sceneOpen = false
         if (traktPlaying && mediaId !== traktVideoId) sendTraktPlayback(false)
         root.cancelTouchInteraction()
     }
@@ -439,6 +442,13 @@ Item {
     property int upNextCountdownSec: 10
     property int upNextRemainingSec: 0
     property bool overflowOpen: false
+    property bool sceneOpen: false
+    readonly property bool sceneAvailable: !PlatformRuntime.android && !root.tvPlayer && root.fileReady
+            && !root.starting && !root.errored && !root.resumeChoiceOpen && !root.pipMode
+            && !root.mediaId.startsWith("iptv:")
+    onSceneAvailableChanged: if (!root.sceneAvailable) root.sceneOpen = false
+    onMediaMetadataChanged: sceneLoader.refresh()
+    onSkipSegmentsChanged: sceneLoader.refresh()
     property point contextMenuPos: Qt.point(0, 0)
     property var overflowFocusReturnItem: null
     function currentKeyboardFocusItem() {
@@ -605,7 +615,7 @@ Item {
         var buf = mpv.cacheBufferingState
         if (!mpv.pause && buf >= 0 && buf < 100)
             return "Buffering " + buf.toFixed(0) + "%"
-        if (mpv.pause) return "Paused"
+        if (mpv.pause) return root.cinemaHud ? "" : "Paused"
         if (root.seeking) {
             var d = root.seekPreview - mpv.position
             var sign = d >= 0 ? "+" : "-"
@@ -1123,13 +1133,89 @@ Item {
         root.saveTrackPreference({ "audioDelay": mpv.audioDelay })
     }
 
+    // The caller supplies already available unshifted SRT/VTT for the
+    // reference and selected external track. Preview never changes playback.
+    property var subtitleSuggestion: null
+    property var syncSession: null
+    ReferenceSync {
+        id: referenceSync
+        onFinished: function(result) { root.receiveSubtitleSync(result) }
+    }
+    Connections {
+        target: mpv
+        function onSubtitleTrackChanged() { root.cancelSubtitleSync() }
+        function onTrackListChanged() { root.cancelSubtitleSync() }
+        function onFileStarted() { root.cancelSubtitleSync() }
+        function onEndFile() { root.cancelSubtitleSync() }
+        function onCurrentUrlChanged() { root.cancelSubtitleSync() }
+        function onCoreSeekingChanged() {
+            if (mpv.coreSeeking && root.syncSession && !root.syncSession.applied)
+                root.cancelSubtitleSync()
+        }
+        function onSubDelayChanged() {
+            if (root.syncSession && !root.syncStillCurrent()) root.cancelSubtitleSync()
+        }
+    }
+    function cancelSubtitleSync() {
+        referenceSync.cancel()
+        root.subtitleSuggestion = null
+        root.syncSession = null
+    }
+    function syncStillCurrent() {
+        const s = root.syncSession
+        return !!s && root.fileReady && root.subtitleDelayAvailable
+            && s.source === mpv.currentUrl.toString() && s.track === String(mpv.subtitleTrack)
+            && root.round2(mpv.subDelay) === s.expected
+    }
+    function previewSubtitleSync(referenceText, externalText, trackId) {
+        root.cancelSubtitleSync()
+        const row = root.selectedSubtitleRow()
+        if (!row || !row.external || String(trackId) !== String(mpv.subtitleTrack)
+                || !root.fileReady || !root.subtitleDelayAvailable || mpv.coreSeeking
+                || root.seeking || root.seekTargetSec >= 0)
+            return false
+        const before = root.round2(mpv.subDelay)
+        root.syncSession = { source: mpv.currentUrl.toString(), track: String(trackId),
+                             before: before, expected: before, applied: false }
+        referenceSync.preview(referenceText, externalText)
+        return true
+    }
+    function receiveSubtitleSync(result) {
+        if (root.syncStillCurrent() && !mpv.coreSeeking && !root.seeking && root.seekTargetSec < 0)
+            root.subtitleSuggestion = result
+        else root.cancelSubtitleSync()
+    }
+    function applySubtitleSync() {
+        const s = root.syncSession
+        const suggestion = root.subtitleSuggestion
+        if (!root.syncStillCurrent() || s.applied || !suggestion || !suggestion.accepted
+                || mpv.coreSeeking || root.seeking || root.seekTargetSec >= 0)
+            return false
+        s.expected = root.round2(suggestion.delayMs / 1000)
+        s.applied = true
+        root.adjustSubtitleDelay(s.expected - s.before)
+        return true
+    }
+    function undoSubtitleSync() {
+        const s = root.syncSession
+        if (!root.syncStillCurrent() || !s.applied || mpv.coreSeeking
+                || root.seeking || root.seekTargetSec >= 0)
+            return false
+        root.cancelSubtitleSync()
+        root.adjustSubtitleDelay(s.before - s.expected)
+        return true
+    }
+
     function adjustSubtitleDelay(delta) {
         if (!root.subtitleDelayAvailable)
             return
-        mpv.subDelay = root.round2(mpv.subDelay + delta)
+        // mpv acknowledges writes asynchronously. Persist the requested
+        // rounded value instead of immediately reading the old property.
+        const delay = root.round2(mpv.subDelay + delta)
+        mpv.subDelay = delay
         if (root.streamRouteRestoreSubtitle)
-            root.streamRouteRestoreSubtitle.delay = mpv.subDelay
-        root.saveTrackPreference({ "subDelay": mpv.subDelay })
+            root.streamRouteRestoreSubtitle.delay = delay
+        root.saveTrackPreference({ "subDelay": delay })
     }
 
     function resetSubtitleDelay() {
@@ -1247,6 +1333,15 @@ Item {
     readonly property bool touchPlayback: !root.desktopWindowControls
     readonly property bool compact: chromeVisibleWidth < 1000
     readonly property bool tight: chromeVisibleWidth < 680
+    readonly property bool cinemaHud: root.desktopWindowControls && !root.tvPlayer && !root.tight && height >= 380
+    // Opening a menu must leave both HUDs and the film at their original size.
+    readonly property real hudWidth: chromeVisibleWidth
+    readonly property int hudEdge: hudWidth < 880 ? 16 : 26
+    property string glassFrame: ""
+    function refreshGlass() {
+        if (glassClock.running && typeof seekThumbs.sampleGlass === "function")
+            seekThumbs.sampleGlass(mpv, mpv.currentUrl, root.nativeVideoHost !== null)
+    }
 
     // Width-honest control bar (2026-07-08, "icon vomit"): the centered transport row and
     // the side clusters share one strip, and nothing used to check whether they FIT —
@@ -1274,7 +1369,7 @@ Item {
     readonly property bool barTiny: utilitySpace < 260
     // A series has one button more (Episodes and Sources), so its speed button folds a little sooner.
     readonly property bool speedFolded: utilitySpace < (hasEpisodeList ? 320 : 260)
-    readonly property bool anyMenuOpen: watchPartyMenu.panelOpen || audioMenu.panelOpen || subMenu.panelOpen || speedMenu.panelOpen || fillMenu.panelOpen || subStyleBar.open || root.liveGuideOpen || root.dvrPanelOpen || root.overflowOpen || root.closeConfirmOpen || root.browserOpen || root.touchOptionsOpen
+    readonly property bool anyMenuOpen: watchPartyMenu.panelOpen || audioMenu.panelOpen || subMenu.panelOpen || speedMenu.panelOpen || fillMenu.panelOpen || subStyleBar.open || root.liveGuideOpen || root.dvrPanelOpen || root.overflowOpen || root.closeConfirmOpen || root.browserOpen || root.touchOptionsOpen || root.sceneOpen
     readonly property bool abLoopActive: root.abLoopA >= 0 && root.abLoopB > root.abLoopA
     readonly property bool sleepTimerActive: root.sleepTimerMode !== "off"
     readonly property var speedChoices: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -4225,6 +4320,7 @@ Item {
         return root.clamp(mpv.volume, 0, 100) / 100
     }
     function closeMenus() {
+        root.sceneOpen = false
         root.touchOptionsOpen = false
         watchPartyMenu.panelOpen = false
         audioMenu.panelOpen = false
@@ -4449,6 +4545,12 @@ Item {
     function activateOverflowKind(kind) {
         if (kind === "loudness") { root.cycleLoudness(); root.wakeChrome(); return }
         root.closeMenus()
+        if (kind === "scene" && root.sceneAvailable) {
+            root.wakeChrome()
+            root.sceneOpen = true
+            if (/^tt[0-9]+(:[0-9]+:[0-9]+)?$/.test(root.mediaId)) root.hydratePauseCard()
+            return
+        }
         if (kind === "touch") { root.touchOptionsOpen = true; root.wakeChrome(); return }
         if (kind === "shortcuts") { root.shortcutsOpen = true; return }
         if (kind === "pip") {
@@ -4538,6 +4640,7 @@ Item {
     }
     onVisibleChanged: {
         if (visible) root.refreshSmartPlayQuality()
+        if (!visible) root.sceneOpen = false
         if (!visible) root.cancelTouchInteraction()
         if (root.nativeX11Video)
             mpv.setNativeVideoPageVisible(visible)
@@ -4650,7 +4753,8 @@ Item {
 
     // ── Pause info card machinery (Tier 2) ──
     readonly property bool pauseCardEligible:
-        mpv.pause && !root.starting && !root.errored && !root.seeking && !root.anyMenuOpen && root.fileReady
+        mpv.pause && !root.starting && !root.errored && !root.seeking && !root.anyMenuOpen
+        && !root.resumeChoiceOpen && root.fileReady
     onPauseCardEligibleChanged: {
         if (root.pauseCardEligible) { root.hydratePauseCard(); pauseCardDelay.restart() }
         else { pauseCardDelay.stop(); root.pauseCardShown = false }
@@ -4720,7 +4824,9 @@ Item {
         if (epMatch) {
             var seriesId = epMatch[1], seasonN = Number(epMatch[2]), epN = Number(epMatch[3])
             TheatreApi.loadMeta("series", seriesId, function(meta) {
-                if (root.pauseHydratedId !== id) return       // media switched under us
+                if (root.pauseHydratedId !== id || root.mediaId !== id) return
+                if (meta && meta.id === seriesId && meta.type === "series")
+                    root.mediaMetadata = Object.assign({}, root.mediaMetadata, meta)
                 var vids = (meta && meta.videos) ? meta.videos : []
                 for (var i = 0; i < vids.length; i++) {
                     var v = vids[i]
@@ -4733,16 +4839,73 @@ Item {
                 }
                 if (!root.mediaPlot.length) root.mediaPlot = String(meta && meta.description || "")
             })
-        } else if (id.indexOf("tt") === 0) {
+        } else if (/^tt[0-9]+$/.test(id)) {
             TheatreApi.loadMeta("movie", id, function(meta) {
-                if (root.pauseHydratedId !== id) return
+                if (root.pauseHydratedId !== id || root.mediaId !== id) return
+                if (meta && meta.id === id && meta.type === "movie")
+                    root.mediaMetadata = Object.assign({}, root.mediaMetadata, meta)
                 root.mediaPlot = String(meta && meta.description || "")
             })
+        }
+    }
+    function clearStreamPreview() {
+        if (!PlatformRuntime.android && !mpv.currentUrl.toString().startsWith("file:")) {
+            seekThumbs.reset()
+            root.hoverThumbUrl = ""
+            root.hoverThumbBucket = -1
+            frameSampler.previous = -1
+        }
+    }
+    onSeekTargetSecChanged: if (seekTargetSec >= 0) root.clearStreamPreview()
+    onSeekingChanged: if (seeking) root.clearStreamPreview()
+    Timer {
+        id: frameSampler
+        interval: 1000
+        repeat: true
+        property real previous: -1
+        running: !PlatformRuntime.android && root.visible && (root.nativeVideoHost !== null || mpv.visible)
+                 && root.playerReady && !root.starting && !mpv.pause && !mpv.coreSeeking
+                 && !root.seeking && root.seekTargetSec < 0 && mpv.duration > 0
+                 && !mpv.currentUrl.toString().startsWith("file:")
+        onRunningChanged: previous = -1
+        onTriggered: {
+            const now = mpv.position
+            if (previous >= 0 && now > previous && now - previous < 5)
+                seekThumbs.sample(mpv, mpv.currentUrl, now, root.nativeVideoHost !== null)
+            previous = now
         }
     }
     function requestSeekThumb() {
         if (mpv.duration > 0 && !root.seeking && mpv.currentUrl.toString().length > 0)
             seekThumbs.request(mpv.currentUrl, root.seekPreview)
+    }
+    // The native video and the controls have separate windows. Sample the
+    // decoder only while the controls can be seen, never the desktop.
+    Timer {
+        id: glassClock
+        interval: 1200
+        repeat: true
+        triggeredOnStart: true
+        running: root.cinemaHud && root.visible && chrome.visible && root.playerReady
+                 && !root.starting && !root.errored && !mpv.coreSeeking && !root.seeking
+                 && !root.pipMode && mpv.currentUrl.toString().length > 0
+        onTriggered: if (!mpv.pause || !root.glassFrame) root.refreshGlass()
+    }
+    Connections {
+        target: seekThumbs
+        ignoreUnknownSignals: true
+        function onGlassReady(source, imageUrl) {
+            // reset() disconnects pending captures when the source changes.
+            // Native QUrl and the player's display URL can escape spaces differently.
+            if (glassClock.running)
+                root.glassFrame = imageUrl
+        }
+    }
+    Connections {
+        target: mpv
+        function onPauseChanged() { if (mpv.pause) Qt.callLater(root.refreshGlass) }
+        function onCoreSeekingChanged() { root.glassFrame = "" }
+        function onCurrentUrlChanged() { root.glassFrame = "" }
     }
     SeekThumbnailer {
         id: seekThumbs
@@ -4811,6 +4974,7 @@ Item {
             root.hoverThumbBucket = -1
         }
         onFileStarted: {
+            root.clearStreamPreview()
             root.playbackEnded = false
             root.starting = true
             root.statusMsg = "Buffering..."
@@ -4937,6 +5101,7 @@ Item {
             root.handlePlaybackIssue(code, message)
         }
         onEndFile: function(reason) {
+            root.clearStreamPreview()
             if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
                 RuntimeDiary.record("playback", { world: "Theatre", action: "endFile", state: String(reason) })
             root.starting = reason === "error" && root.homeReconnectWaiting
@@ -5015,6 +5180,7 @@ Item {
         onTrackListChanged: root.maybeAutoSelectTracks("track-list")
         onCacheBufferingStateChanged: root.syncWatchPartyPlayerObservation()
         onCoreSeekingChanged: {
+            if (mpv.coreSeeking) root.clearStreamPreview()
             if (!mpv.coreSeeking) {
                 root.seekTargetSec = -1
                 seekSettleGuard.stop()
@@ -5548,10 +5714,89 @@ Item {
         visible: opacity > 0.01 && !root.pipMode
         Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
-        // Harbor-parity top overlay (approved 2026-07-19): no fused bar. A restrained
-        // transparent->black scrim carries edge readability; free-floating groups sit over it.
-        // Left: circular back + NOW PLAYING micro-label, title, episode/metadata. Right:
-        // minimize + close only. Fullscreen lives ONCE, in the bottom transport group.
+        // Share CinematicPlayer's refractive glass. The chrome fades as one
+        // unit, so a menu's background never animates separately from its text.
+        // Keep the sample and its mip chain small even on a 4K display.
+        Rectangle {
+            id: filmColours
+            anchors.fill: parent
+            visible: false
+            color: "#27292c"
+            Image {
+                anchors.fill: parent
+                source: root.cinemaHud ? root.glassFrame : ""
+                smooth: true
+                cache: false
+            }
+        }
+        ShaderEffectSource {
+            id: filmTexture
+            visible: false
+            sourceItem: root.cinemaHud && chrome.visible ? filmColours : null
+            textureSize: Qt.size(320, 180)
+            mipmap: true
+        }
+        component Pane: Reader.CinematicGlass {
+            scene: filmTexture
+            shown: root.cinemaHud
+            visible: shown
+            scale: 1
+            opacity: 1
+            smoke: 0.46
+            frost: 2.3
+            enabled: false
+        }
+        Pane {
+            id: topGlass
+            objectName: "theatreTopGlass"
+            x: root.hudEdge; y: 16
+            width: Math.min(actionsGlass.baseWidth, Math.max(0, actionsGlass.x - x - 16))
+            height: 48
+            radius: 16
+        }
+        Pane {
+            id: actionsGlass
+            objectName: "theatreActionsGlass"
+            readonly property int baseWidth: Math.max(288, Math.min(324, Math.round(root.hudWidth * 0.22)))
+            readonly property int windowSpace: titleBarVerbs.visible ? titleBarVerbs.width + 14 : 0
+            width: theatreTools.width + 16 + windowSpace
+            x: root.hudWidth - root.hudEdge - width
+            y: topGlass.y
+            height: topGlass.height
+            radius: topGlass.radius
+            Rectangle {
+                visible: titleBarVerbs.visible
+                anchors.right: parent.right
+                anchors.rightMargin: titleBarVerbs.width + 14
+                anchors.verticalCenter: parent.verticalCenter
+                height: 18; width: 1; color: "#38ffffff"
+            }
+        }
+        Glass {
+            id: bottomGlass
+            objectName: "theatreBottomGlass"
+            visible: root.cinemaHud && !root.pipMode
+            backdrop: visible ? filmColours : null
+            enabled: false
+            x: Math.round((root.hudWidth - width) / 2)
+            y: chrome.height - height - 20
+            width: Math.min(640, Math.max(556, Math.round(root.hudWidth * 0.44)))
+            height: 82
+            radius: 16
+            blurMax: 32
+            tint: 0.10
+            scrim: 0.36
+            edge: "#28ffffff"
+            Rectangle {
+                anchors.fill: parent
+                radius: bottomGlass.radius
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#10eaf5ff" }
+                    GradientStop { position: 1; color: "#16101b28" }
+                }
+            }
+        }
+
         KeyboardSpatialNavigator { id: hudSpatial; root: root.tvPlayer ? bottomDock : null; adjacentInRow: true }
         KeyboardSpatialNavigator { id: topSpatial; root: root.tvPlayer ? playerTopScrim : null; adjacentInRow: true }
 
@@ -5567,6 +5812,7 @@ Item {
             }
             Rectangle {
                 anchors.fill: parent
+                visible: !root.cinemaHud
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.60) }
                     GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.0) }
@@ -5574,15 +5820,18 @@ Item {
             }
 
             Row {
+                id: identityRow
+                readonly property real titleLimit: Math.max(0, topGlass.width - 64 - (sceneButton.visible ? 36 : 0))
                 anchors.left: parent.left
-                anchors.leftMargin: tight ? 16 : 28
+                anchors.leftMargin: root.cinemaHud ? topGlass.x + 6 : tight ? 16 : 28
                 anchors.top: parent.top
-                anchors.topMargin: tight ? 12 : 18
-                spacing: 14
+                anchors.topMargin: root.cinemaHud ? topGlass.y : tight ? 12 : 18
+                height: root.cinemaHud ? topGlass.height : implicitHeight
+                spacing: root.cinemaHud ? 5 : 14
                 RoundButton {
                     anchors.verticalCenter: parent.verticalCenter
                     size: 38
-                    icon: "back"
+                    icon: root.cinemaHud ? "chevronLeft" : "back"
                     actionLabel: "Back"
                     onClicked: {
                         root.closeMenus()
@@ -5594,7 +5843,7 @@ Item {
                     spacing: 2
                     Text {
                         text: "NOW PLAYING"
-                        visible: !tight
+                        visible: !root.cinemaHud && !tight
                         color: theme.inkDimmer
                         font.family: theme.hud
                         font.pixelSize: 10
@@ -5605,10 +5854,10 @@ Item {
                         text: root.mediaTitle || mpv.mediaTitle
                         color: theme.ink
                         font.family: theme.hud
-                        font.pixelSize: tight ? 16 : 19
+                        font.pixelSize: root.cinemaHud ? 15 : tight ? 16 : 19
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
-                        width: Math.min(implicitWidth, chrome.width * 0.5)
+                        width: Math.min(implicitWidth, root.cinemaHud ? identityRow.titleLimit : chrome.width * 0.5)
                     }
                     Text {
                         text: root.mediaSubtitle
@@ -5617,9 +5866,22 @@ Item {
                         font.family: theme.hud
                         font.pixelSize: 12
                         elide: Text.ElideRight
-                        width: Math.min(implicitWidth, chrome.width * 0.4)
+                        width: Math.min(implicitWidth, root.cinemaHud ? identityRow.titleLimit : chrome.width * 0.4)
                     }
                 }
+            }
+
+            RoundButton {
+                id: sceneButton
+                objectName: "theatreSceneButton"
+                visible: root.cinemaHud && root.sceneAvailable && topGlass.width >= 184
+                x: topGlass.x + topGlass.width - width - 6
+                y: topGlass.y + (topGlass.height - height) / 2
+                size: 38
+                icon: "scene"
+                actionLabel: qsTr("Scene details")
+                active: root.sceneOpen
+                onClicked: root.sceneOpen ? root.closeMenus() : root.activateOverflowKind("scene")
             }
 
             // Live wall clock (2026-07-20, Hemanth: "Ends" needs a now to anchor to). Sits
@@ -5629,7 +5891,7 @@ Item {
                 anchors.right: titleBarVerbs.left
                 anchors.rightMargin: tight ? 14 : 20
                 anchors.verticalCenter: titleBarVerbs.verticalCenter
-                visible: !tight && root.nowClock.length > 0
+                visible: !root.cinemaHud && !tight && root.nowClock.length > 0
                 text: root.nowClock
                 color: theme.inkDim
                 font.family: theme.hud; font.pixelSize: 13; font.letterSpacing: 0.5
@@ -5637,13 +5899,38 @@ Item {
                 style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.45)
             }
 
+            // Keep folded controls in their top slots during zero-size prebuild. Moving a hidden
+            // dock child on first show can leave it unpainted. Center each returning control
+            // horizontally to clear the x position assigned by its compact dock Row.
+            Row {
+                id: theatreTools
+                objectName: "theatreTopActions"
+                visible: root.cinemaHud
+                height: actionsGlass.height
+                spacing: (actionsGlass.baseWidth - 16 - 6 * 40) / 5
+                x: actionsGlass.x + 8
+                y: actionsGlass.y
+                Item { id: subtitleSlot; width: 40; height: parent.height }
+                Item { id: audioSlot; width: 40; height: parent.height }
+                Item { id: partySlot; width: 40; height: parent.height }
+                Item { id: aspectSlot; width: 40; height: parent.height }
+                Item { id: episodesSlot; width: 40; height: parent.height; visible: root.hasEpisodeList && sourcesSlot.visible }
+                Item { id: sourcesSlot; width: 40; height: parent.height; visible: !root.mediaId.startsWith("iptv:") }
+            }
+            Rectangle {
+                visible: theatreTools.visible && sourcesSlot.visible
+                x: Math.round(theatreTools.x + aspectSlot.x + aspectSlot.width + theatreTools.spacing / 2)
+                y: theatreTools.y + (theatreTools.height - height) / 2
+                width: 1; height: 18
+                color: "#38ffffff"
+            }
             Row {
                 id: titleBarVerbs
-                visible: root.desktopWindowControls
+                visible: root.desktopWindowControls && (!root.cinemaHud || root.shellWindowed)
                 anchors.right: parent.right
-                anchors.rightMargin: tight ? 12 : 20
+                anchors.rightMargin: root.cinemaHud ? root.hudEdge + 8 : tight ? 12 : 20
                 anchors.top: parent.top
-                anchors.topMargin: tight ? 10 : 16
+                anchors.topMargin: root.cinemaHud ? actionsGlass.y + (actionsGlass.height - height) / 2 : tight ? 10 : 16
                 spacing: 6
                 RoundButton {
                     size: 38
@@ -5969,6 +6256,7 @@ Item {
                     Repeater {
                         model: [
                             { "label": "Touch controls", "kind": "touch", "when": PlatformRuntime.android },
+                            { "label": "Scene details", "kind": "scene", "when": root.sceneAvailable },
                             { "label": "Screenshot", "kind": "screenshot", "when": root.supportsPlayerCapability("frameCapture") },
                             { "label": root.gifState === "recording" ? "Stop GIF" : "Record GIF", "kind": "gif", "when": root.supportsPlayerCapability("gifCapture") },
                             { "label": "Playback stats", "kind": "stats", "when": root.supportsPlayerCapability("playbackStats") },
@@ -5978,7 +6266,7 @@ Item {
                             { "label": "Jump to live edge", "kind": "liveEdge", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "Episodes", "kind": "browser", "when": root.barTiny && root.hasEpisodeList && root.mediaId.indexOf("iptv:") !== 0 },
                             { "label": "Sources", "kind": "sources", "when": root.barTiny && root.mediaId.indexOf("iptv:") !== 0 },
-                            { "label": "Download", "kind": "download", "when": root.barSnug && !root.playingLocalFile && root.currentCastUrl().length > 0 },
+                            { "label": "Download", "kind": "download", "when": !root.cinemaHud && root.barSnug && !root.playingLocalFile && root.currentCastUrl().length > 0 },
                             { "label": "Audio tracks", "kind": "audio", "when": root.barTiny },
                             { "label": "Speed", "kind": "speed", "when": root.speedFolded },
                             { "label": "Aspect ratio", "kind": "fill", "when": root.barSnug && root.videoTransformAvailable },
@@ -6584,6 +6872,10 @@ Item {
         // button. Declared before the ? sheet so the shortcuts overlay stays on top.
         BrowserDrawer {
             id: browserDrawer
+            glassBackdrop: root.cinemaHud ? filmColours : null
+            anchors.rightMargin: root.cinemaHud ? root.hudEdge : 0
+            anchors.topMargin: root.cinemaHud ? (chrome.height >= 540 ? topGlass.y + topGlass.height + 12 : theme.vaultSidebarInset) : 0
+            anchors.bottomMargin: root.cinemaHud ? (chrome.height >= 540 ? chrome.height - bottomGlass.y + 12 : theme.vaultSidebarInset) : 0
             open: root.browserOpen
             openTab: root.browserTab
             touchInput: root.touchPlayback
@@ -6795,8 +7087,129 @@ Item {
         // ── Pause info card (Tier 2, 2026-07-20): on pause, the player tells you what
         //    you're watching. Glass card, lower-left, above the dock. No buttons — it is
         //    information, not a menu. NO episode rating (Hemanth veto). ──
+        // Use the player's shared film texture. This overlay never participates in video layout.
+        Pane {
+            visible: root.sceneOpen && root.cinemaHud
+            x: sceneLoader.x; y: sceneLoader.y; z: sceneLoader.z - 1
+            width: sceneLoader.width; height: sceneLoader.height
+            radius: 18
+            smoke: 0.65
+            frost: 3
+        }
+        Loader {
+            id: sceneLoader
+            objectName: "theatreSceneLoader"
+            property string requestId: ""
+            property string sourceKey: ""
+            property var serverFacts: ({})
+            function metadata() {
+                // Extension records cannot provide trusted playback ranges or server aliases.
+                const data = Object.assign({}, root.mediaMetadata || {})
+                delete data.jellyfinSegments
+                delete data.jellyfinItemId
+                delete data.sceneServerIdentity
+                data.playerSegments = (root.skipSegments || []).map(s => ({
+                    type: s.kind, startMs: Math.round(s.startSec * 1000), endMs: Math.round(s.endSec * 1000)
+                }))
+                if (root.homePlaybackContextCurrent(root.homePlaybackKey)) {
+                    const candidate = root.currentStreamCandidate()
+                    if (candidate?.homeServer && candidate.infoHash === root.homePlaybackKey)
+                        data.sceneServerIdentity = root.homeServerIdentityMetadata(candidate.homeIdentity)
+                    if (sourceKey === root.homePlaybackKey && serverFacts.jellyfinItemId) {
+                        data.jellyfinItemId = serverFacts.jellyfinItemId
+                        data.jellyfinSegments = serverFacts.jellyfinSegments
+                        if (serverFacts.imdbId) data.sceneServerIdentity = serverFacts
+                    }
+                }
+                return data
+            }
+            function refresh() {
+                if (active && item) item.updateMetadata(metadata())
+            }
+            function loadSegments() {
+                if (!active || !item || !root.fileReady || !root.homePlaybackReportedStart
+                        || !root.homePlaybackContextCurrent(root.homePlaybackKey)
+                        || !root.homePlaybackService?.requestSceneSegments || requestId) return
+                sourceKey = root.homePlaybackKey
+                requestId = root.homePlaybackService.requestSceneSegments(mpv, sourceKey)
+            }
+            Connections {
+                target: sceneLoader.active ? root.homePlaybackService : null
+                ignoreUnknownSignals: true
+                function onSceneSegmentsReady(id, facts) {
+                    if (!id || id !== sceneLoader.requestId || !sceneLoader.active
+                            || !root.homePlaybackContextCurrent(sceneLoader.sourceKey)) return
+                    sceneLoader.serverFacts = facts || {}
+                    sceneLoader.refresh()
+                }
+            }
+            Connections {
+                target: root
+                enabled: sceneLoader.active
+                function onHomePlaybackReportedStartChanged() {
+                    if (root.homePlaybackReportedStart) Qt.callLater(sceneLoader.loadSegments)
+                    else {
+                        sceneLoader.requestId = ""
+                        sceneLoader.serverFacts = {}
+                        sceneLoader.refresh()
+                    }
+                }
+            }
+            active: root.sceneOpen && root.sceneAvailable && root.visible
+            visible: active
+            z: 100002
+            x: root.cinemaHud ? topGlass.x : 12
+            y: root.cinemaHud ? topGlass.y + topGlass.height + 10 : 12
+            width: Math.max(0, Math.min(406, chrome.width - 2 * x))
+            height: Math.max(0, Math.min(item ? item.implicitHeight : 0,
+                chrome.height - y - (root.cinemaHud ? bottomDock.height + 32 : 12)))
+            source: active ? "SceneDetails.qml" : ""
+            onLoaded: {
+                requestId = ""
+                sourceKey = ""
+                serverFacts = {}
+                let verified = ""
+                if (root.streamRouteHash && typeof Stream !== "undefined" && Stream.streamUrl)
+                    verified = String(Stream.streamUrl(root.streamRouteHash, root.streamRouteFileIdx))
+                item.glass = Qt.binding(function() { return root.cinemaHud })
+                item.compact = Qt.binding(function() { return chrome.height < 480 })
+                item.vinylAvailable = Qt.binding(function() {
+                    const win = root.playbackHost
+                    return !!(win && win.vinylEnabled && win.vinylProfileActive
+                              && typeof Sessions !== "undefined"
+                              && Sessions.get(Sessions.activeId)?.contentKind === "movie")
+                })
+                item.matchLibrary.connect(function(query) {
+                    // The album projection is normally populated by VinylLiveSession.
+                    // On a cold Theatre launch it has not been created yet.
+                    if (!root.playbackHost?.vinylWorld && typeof Collection !== "undefined"
+                            && typeof VinylLocalSource !== "undefined")
+                        VinylLocalSource.setAlbums(Collection.items("Vinyl") || [])
+                    if (sceneLoader.item) sceneLoader.item.compareAlbum(query)
+                })
+                item.dismiss.connect(function() {
+                    root.closeMenus()
+                    root.wakeChrome()
+                    if (sceneButton.visible) sceneButton.keyboardFace.forceActiveFocus(Qt.PopupFocusReason)
+                    else root.forceActiveFocus(Qt.PopupFocusReason)
+                })
+                item.openVinyl.connect(function(target) {
+                    root.closeMenus()
+                    root.sceneVinylRequested(target)
+                })
+                item.seekRequested.connect(function(seconds) {
+                    if (root.sceneOpen && root.fileReady && seconds >= 0 && seconds < mpv.duration)
+                        root.seekTo(seconds)
+                })
+                item.begin(mpv, root.mediaId, metadata(), verified,
+                           EpisodeBrowser.showTitleFrom(root.mediaTitle))
+                loadSegments()
+            }
+        }
+
         Rectangle {
             id: pauseCard
+            objectName: "playerPauseCard"
             anchors.left: parent.left
             anchors.bottom: parent.bottom
             anchors.leftMargin: root.barTiny ? 28 : 40
@@ -6894,16 +7307,10 @@ Item {
                 // popovers (they open above the dock at negative y) to nothing — the exact
                 // "menus don't show up" bug. Keep the dock un-layered so popovers escape it.
                 //
-                // Native chrome (spec 2026-07-08): the dock is FUSED to the bottom edge —
-                // a KDE-Plasma panel in the house glass, not floating Harbor furniture.
-                // Top hairline only; the panel "breathes" (slides down 8px) as chrome hides.
-            anchors.left: parent.left
-            anchors.right: parent.right
+            anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 0
-            anchors.rightMargin: 0
-            anchors.bottomMargin: 0
-            height: tight ? 116 : 126
+            width: root.cinemaHud ? bottomGlass.width : parent.width
+            height: root.cinemaHud ? chrome.height - bottomGlass.y : tight ? 116 : 126
             radius: 0
             color: "transparent"
             border.width: 0
@@ -6912,6 +7319,7 @@ Item {
             // instead of the old fused glass panel + hairline. Gold stays timeline/focus only.
             Rectangle {
                 id: playerBottomScrim
+                visible: !root.cinemaHud
                 anchors.fill: parent
                 gradient: Gradient {
                     GradientStop { position: 0.0;  color: Qt.rgba(0, 0, 0, 0.0) }
@@ -6934,12 +7342,12 @@ Item {
                 id: stateRow
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: seekRow.top
+                anchors.bottom: root.cinemaHud ? parent.top : seekRow.top
                 anchors.bottomMargin: 3
                 anchors.leftMargin: tight ? 16 : 20
                 anchors.rightMargin: tight ? 16 : 20
                 height: 22
-                visible: root.stateLineText.length > 0 || root.endsAtClock.length > 0
+                visible: root.stateLineText.length > 0 || (!root.cinemaHud && root.endsAtClock.length > 0)
                 Text {
                     id: stateLineLabel
                     anchors.left: parent.left
@@ -6955,7 +7363,7 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.endsAtClock.length > 0 ? "ENDS  " + root.endsAtClock : ""
-                    visible: root.endsAtClock.length > 0
+                    visible: !root.cinemaHud && root.endsAtClock.length > 0
                     color: theme.inkDim
                     font.family: theme.hud; font.pixelSize: 12; font.letterSpacing: 1.5
                     font.features: ({ "tnum": 1 })
@@ -6968,14 +7376,15 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.leftMargin: tight ? 14 : 18
-                anchors.rightMargin: tight ? 14 : 18
-                anchors.topMargin: 10
-                height: 42
-                spacing: 12
+                anchors.leftMargin: root.cinemaHud ? 16 : tight ? 14 : 18
+                anchors.rightMargin: anchors.leftMargin
+                anchors.topMargin: root.cinemaHud ? 50 : 10
+                height: root.cinemaHud ? 28 : 42
+                spacing: root.cinemaHud ? 8 : 12
+                readonly property int timeWidth: root.cinemaHud ? (mpv.duration >= 3600 ? 54 : 38) : 58
 
                 Text {
-                    width: tight ? 0 : 58
+                    width: tight ? 0 : seekRow.timeWidth
                     visible: !tight
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.fmtTime(root.displayPosition())
@@ -6987,7 +7396,7 @@ Item {
 
                 Item {
                     id: seekBar
-                    width: seekRow.width - (tight ? 0 : 140)
+                    width: seekRow.width - (tight ? 0 : 2 * (seekRow.timeWidth + seekRow.spacing))
                     height: parent.height
                     property bool hovered: false
                     Rectangle {
@@ -7018,7 +7427,7 @@ Item {
                         width: parent.width * root.seekFraction()
                         height: seekBar.hovered || root.seeking ? 5 : 3
                         radius: height / 2
-                        color: theme.gold
+                        color: root.cinemaHud ? theme.ink : theme.gold
                     }
                     Repeater {
                         model: root.skipSegments
@@ -7050,10 +7459,10 @@ Item {
                     Rectangle {
                         x: parent.width * root.seekFraction() - width / 2
                         anchors.verticalCenter: parent.verticalCenter
-                        width: root.seeking || root.seekSettling ? 14 : 11
-                        height: width
+                        width: root.cinemaHud ? 5 : root.seeking || root.seekSettling ? 14 : 11
+                        height: root.cinemaHud ? 15 : width
                         radius: width / 2
-                        color: theme.gold
+                        color: root.cinemaHud ? theme.ink : theme.gold
                         border.width: 1
                         border.color: Qt.rgba(0, 0, 0, 0.32)
                         visible: mpv.duration > 0
@@ -7067,7 +7476,7 @@ Item {
                         readonly property bool hasChapter: chapterTitle !== ""
                         visible: seekBar.hovered && !root.seeking && mpv.duration > 0
                         x: root.clamp(seekHover.mouseX - width / 2, 0, parent.width - width)
-                        y: -(height + 2)
+                        y: -height - (root.cinemaHud ? seekRow.y + 8 : 2)
                         width: hasThumb ? 216
                                         : Math.min(240, Math.max(previewText.implicitWidth, chapterText.implicitWidth) + 16)
                         height: (hasThumb ? previewThumb.height + 36 : 28) + (hasChapter ? 17 : 0)
@@ -7189,7 +7598,7 @@ Item {
 
                 Text {
                     id: durationLabel
-                    width: tight ? 0 : 58
+                    width: tight ? 0 : seekRow.timeWidth
                     visible: !tight
                     anchors.verticalCenter: parent.verticalCenter
                     // Click to flip total <-> remaining (Tier 1, 2026-07-20). Remaining is
@@ -7225,10 +7634,10 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.leftMargin: tight ? 14 : 18
-                anchors.rightMargin: tight ? 14 : 18
-                anchors.bottomMargin: 8
-                height: tight ? 56 : 64
+                anchors.leftMargin: root.cinemaHud ? 8 : tight ? 14 : 18
+                anchors.rightMargin: anchors.leftMargin
+                anchors.bottomMargin: root.cinemaHud ? bottomDock.height - height - 4 : 8
+                height: root.cinemaHud ? 44 : tight ? 56 : 64
 
                 // Utility icons live LEFT of the playback arrows, chips live right — the
                 // two sides stay apart and nothing may crowd the transport (Hemanth
@@ -7243,6 +7652,7 @@ Item {
 
                     VolumeControl {
                         id: volumeControl
+                        width: root.cinemaHud ? (root.errored ? 94 : 116) : 190
                         visible: !tight
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -7259,7 +7669,7 @@ Item {
                     RoundButton {
                         id: downloadButton
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !root.playingLocalFile && root.currentCastUrl().length > 0 && !root.barSnug
+                        visible: !root.cinemaHud && !root.playingLocalFile && root.currentCastUrl().length > 0 && !root.barSnug
                         size: 48
                         icon: root.downloadIcon()
                         active: typeof Download !== "undefined" && Download.status.kind !== "idle"
@@ -7272,32 +7682,35 @@ Item {
 
                     FillMenuButton {
                         id: fillMenu
-                        // Main HUD icon (Hemanth 2026-07-18), LEFT cluster: the right side
-                        // is ~700px of text chips and collided (his screenshot); the left
-                        // has the free room and its budget absorbs one more 48px button
-                        // under the snug threshold. Folds to the overflow at snug, like
-                        // stream/download beside it. (Harbor ships this control hidden by
-                        // default in bottom-right — no precedent worth colliding for.)
+                        parent: (root.cinemaHud || (root.barSnug && !fillMenu.panelOpen)) ? aspectSlot : leftUtilityRow
+                        anchors.horizontalCenter: parent === aspectSlot ? aspectSlot.horizontalCenter : undefined
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !root.barSnug || fillMenu.panelOpen
                     }
                 }
 
                 Row {
                     id: transportRow
                     anchors.horizontalCenter: parent.horizontalCenter
+                    // Keep Play on the center line even for the first or last episode.
+                    anchors.horizontalCenterOffset: root.cinemaHud
+                        ? (Number(nextEpisodeButton.visible) - Number(prevEpisodeButton.visible)) * (nextEpisodeButton.width + spacing) / 2 : 0
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
+                    spacing: root.cinemaHud ? 3 : 8
                     RoundButton {
+                        id: prevEpisodeButton
+                        transportSymbol: "previous"
                         visible: root.hasAdjacentEpisode("prev")
                         size: tight ? 38 : 40
+                        anchors.verticalCenter: parent.verticalCenter
                         icon: "prevEpisode"
                         actionLabel: "Previous episode"
                         onClicked: root.goToAdjacentEpisode("prev")
                     }
                     RoundButton {
                         size: tight ? 38 : 40
+                        anchors.verticalCenter: parent.verticalCenter
                         icon: "seekBack"
+                        transportSymbol: "seekBack"
                         label: root.seekBackSeconds
                         actionLabel: "Back " + root.seekBackSeconds + "s"
                         onClicked: root.requestUserSeekStep(-root.seekBackSeconds)
@@ -7305,7 +7718,8 @@ Item {
                     RoundButton {
                         id: playPauseButton
                         objectName: "playerPlayPauseButton"
-                        size: tight ? 46 : 48
+                        transportSymbol: icon
+                        size: root.cinemaHud ? 42 : tight ? 46 : 48
                         icon: mpv.pause ? "play" : "pause"
                         hero: true
                         actionLabel: mpv.pause ? "Play" : "Pause"
@@ -7313,14 +7727,19 @@ Item {
                     }
                     RoundButton {
                         size: tight ? 38 : 40
+                        anchors.verticalCenter: parent.verticalCenter
                         icon: "seekForward"
+                        transportSymbol: "seekForward"
                         label: root.seekForwardSeconds
                         actionLabel: "Forward " + root.seekForwardSeconds + "s"
                         onClicked: root.requestUserSeekStep(root.seekForwardSeconds)
                     }
                     RoundButton {
+                        id: nextEpisodeButton
+                        transportSymbol: "playNext"
                         visible: root.hasAdjacentEpisode("next")
                         size: tight ? 38 : 40
+                        anchors.verticalCenter: parent.verticalCenter
                         icon: "nextEpisode"
                         actionLabel: "Next episode"
                         onClicked: root.goToAdjacentEpisode("next")
@@ -7332,14 +7751,16 @@ Item {
                     objectName: "playerRightControlCluster"
                     x: parent.width - width
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 6
+                    spacing: root.cinemaHud ? 1 : 6
 
                     // retry/stream/download moved to leftUtilityRow (2026-07-08) — the
                     // right side is the chip cluster's alone.
 
                     RoundButton {
                         objectName: "playerEpisodesButton"
-                        visible: !!root.hasEpisodeList && root.mediaId.indexOf("iptv:") !== 0 && !root.barTiny
+                        parent: (root.cinemaHud || root.barTiny) ? episodesSlot : playerRightControlCluster
+                        anchors.horizontalCenter: parent === episodesSlot ? episodesSlot.horizontalCenter : undefined
+                        visible: parent === episodesSlot || (root.hasEpisodeList && !root.mediaId.startsWith("iptv:"))
                         anchors.verticalCenter: parent.verticalCenter
                         size: 40
                         icon: "episodes"
@@ -7350,7 +7771,9 @@ Item {
 
                     RoundButton {
                         objectName: "playerSourcesButton"
-                        visible: root.mediaId.indexOf("iptv:") !== 0 && !root.barTiny
+                        parent: (root.cinemaHud || root.barTiny) ? sourcesSlot : playerRightControlCluster
+                        anchors.horizontalCenter: parent === sourcesSlot ? sourcesSlot.horizontalCenter : undefined
+                        visible: parent === sourcesSlot || !root.mediaId.startsWith("iptv:")
                         anchors.verticalCenter: parent.verticalCenter
                         size: 40
                         icon: "sources"
@@ -7361,6 +7784,9 @@ Item {
 
                     WatchPartyPanel {
                         id: watchPartyMenu
+                        parent: root.cinemaHud ? partySlot : playerRightControlCluster
+                        anchors.horizontalCenter: parent === partySlot ? partySlot.horizontalCenter : undefined
+                        popupTop: root.cinemaHud ? topGlass.y + topGlass.height + 10 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         overlayParent: chrome
                         controller: typeof WatchPartyUi !== "undefined" ? WatchPartyUi : null
@@ -7381,16 +7807,19 @@ Item {
 
                     AudioMenu {
                         id: audioMenu
+                        parent: (root.cinemaHud || (root.barTiny && !audioMenu.panelOpen)) ? audioSlot : playerRightControlCluster
+                        anchors.horizontalCenter: parent === audioSlot ? audioSlot.horizontalCenter : undefined
+                        popupTop: root.cinemaHud ? topGlass.y + topGlass.height + 10 : 0
+                        compactPanel: root.cinemaHud
                         objectName: "playerAudioButton"
                         anchors.verticalCenter: parent.verticalCenter
                         overlayParent: chrome
-                        visible: !root.barTiny || audioMenu.panelOpen
                         onToggleRequested: function(wasOpen) {
                             root.closeMenus()
                             audioMenu.panelOpen = !wasOpen
                             root.wakeChrome()
                         }
-                        icon: "audio"
+                        icon: root.cinemaHud ? "audioLines" : "audio"
                         title: "Audio"
                         chipValue: root.audioChipValue
                         count: mpv.audioTracks.length
@@ -7407,10 +7836,14 @@ Item {
 
                     SubtitleMenu {
                         id: subMenu
+                        parent: root.cinemaHud ? subtitleSlot : playerRightControlCluster
+                        anchors.horizontalCenter: parent === subtitleSlot ? subtitleSlot.horizontalCenter : undefined
+                        popupTop: root.cinemaHud ? topGlass.y + topGlass.height + 10 : 0
+                        compactPanel: root.cinemaHud
                         objectName: "playerSubtitlesButton"
                         anchors.verticalCenter: parent.verticalCenter
                         overlayParent: chrome
-                        touchInput: root.touchPlayback
+                        touchInput: root.touchPlayback || root.cinemaHud
                         player: mpv
                         onToggleRequested: function(wasOpen) {
                             root.closeMenus()
@@ -7422,7 +7855,7 @@ Item {
                         chipValue: root.subsChipValue
                         // Combined: embedded/loaded mpv tracks + online subs (OpenSubtitles).
                         count: root.subRows.length
-                        panelWidth: 760
+                        panelWidth: root.cinemaHud ? 440 : 760
                         panelHeight: 520
                         delegateModel: root.subRows
                         selectedId: mpv.subtitleTrack
@@ -7457,12 +7890,12 @@ Item {
                         id: speedMenu
                         objectName: "playerSpeedButton"
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !root.speedFolded || speedMenu.panelOpen
+                        visible: root.cinemaHud || !root.speedFolded || speedMenu.panelOpen
                     }
 
                     RoundButton {
                         objectName: "playerPipButton"
-                        visible: root.desktopWindowControls && !root.barSnug
+                        visible: root.desktopWindowControls && (root.cinemaHud || !root.barSnug)
                                  && root.supportsPlayerCapability("pictureInPicture")
                         anchors.verticalCenter: parent.verticalCenter
                         size: 40
@@ -7573,6 +8006,8 @@ Item {
 
     component RoundButton: Item {
         id: rb
+        property string transportSymbol: ""
+        readonly property bool solidTransport: root.cinemaHud && transportSymbol.length > 0
         property int size: 48
         property string icon: ""
         property string label: ""
@@ -7588,28 +8023,37 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: width / 2
-            // hero (play/pause) = solid white circle with a dark glyph, per the approved mock;
-            // everything else stays a translucent white hover chip. Gold is timeline/focus only.
-            color: rb.hero ? (press.containsMouse ? "#ffffff" : Qt.rgba(1, 1, 1, 0.92))
+            color: rb.solidTransport ? (press.containsMouse ? "#20ffffff" : "transparent")
+                           : rb.hero ? (press.containsMouse ? "#ffffff" : Qt.rgba(1, 1, 1, 0.92))
                            : rb.active ? Qt.rgba(1, 1, 1, 0.16)
                            : press.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
             border.width: rb.active ? 1 : 0
             border.color: Qt.rgba(1, 1, 1, 0.12)
         }
-        // Lucide glyphs: seek kinds get the composed rotate+numeral, everything else one SVG glyph.
+        Loader {
+            active: rb.solidTransport
+            anchors.centerIn: parent
+            width: rb.hero ? 38 : 24
+            height: width
+            sourceComponent: MediaControlIcon {
+                symbol: rb.transportSymbol
+                color: theme.ink
+                opacity: rb.hero || press.containsMouse ? 1 : 0.86
+            }
+        }
         PlayerIcon {
             anchors.fill: parent
-            visible: rb.icon !== "seekBack" && rb.icon !== "seekForward"
+            visible: !rb.solidTransport && rb.icon !== "seekBack" && rb.icon !== "seekForward"
             kind: rb.icon
-            ink: rb.hero ? "#101014" : (rb.active ? theme.gold : theme.ink)
+            ink: rb.hero && !root.cinemaHud ? "#101014" : (rb.active ? theme.gold : theme.ink)
             accessibleName: rb.actionLabel
         }
         PlayerSeekIcon {
             anchors.fill: parent
-            visible: rb.icon === "seekBack" || rb.icon === "seekForward"
+            visible: !rb.solidTransport && (rb.icon === "seekBack" || rb.icon === "seekForward")
             forward: rb.icon === "seekForward"
             seconds: (rb.label && rb.label.length) ? parseInt(rb.label) : 10
-            ink: rb.hero ? "#101014" : (rb.active ? theme.gold : theme.ink)
+            ink: rb.hero && !root.cinemaHud ? "#101014" : (rb.active ? theme.gold : theme.ink)
             hudFamily: theme.hud
         }
         MouseArea {
@@ -7642,7 +8086,7 @@ Item {
             id: muteButton
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            size: 48
+            size: root.cinemaHud ? 40 : 48
             icon: mpv.mute || mpv.volume <= 0 ? "mute" : "volume"
             active: mpv.mute
             actionLabel: mpv.mute ? qsTr("Unmute") : qsTr("Mute")
@@ -7659,7 +8103,7 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                height: volMouse.containsMouse ? 8 : 6
+                height: volMouse.containsMouse ? 8 : root.cinemaHud ? 4 : 6
                 radius: height / 2
                 color: Qt.rgba(1, 1, 1, 0.16)
             }
@@ -7667,9 +8111,9 @@ Item {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width * root.volumeFraction()
-                height: volMouse.containsMouse ? 8 : 6
+                height: volMouse.containsMouse ? 8 : root.cinemaHud ? 4 : 6
                 radius: height / 2
-                color: theme.gold
+                color: root.cinemaHud ? theme.ink : theme.gold
             }
             Rectangle {
                 x: parent.width * root.volumeFraction() - width / 2
@@ -7677,7 +8121,7 @@ Item {
                 width: 14
                 height: 14
                 radius: 7
-                color: theme.gold
+                color: root.cinemaHud ? theme.ink : theme.gold
             }
             MouseArea {
                 id: volMouse
@@ -7721,7 +8165,7 @@ Item {
                     visible: volumeKeyboard.activeFocus
                     color: "transparent"
                     border.width: root.tvHudAdjusting === volumeKeyboard ? 3 : 2
-                    border.color: theme.gold
+                    border.color: root.cinemaHud ? theme.ink : theme.gold
                 }
                 Accessible.role: Accessible.Slider
                 Accessible.name: "Volume"
@@ -7965,6 +8409,7 @@ Item {
             anchors.fill: parent
             size: sm.width
             icon: "speed"
+            opacity: root.cinemaHud ? 0 : 1
             active: sm.panelOpen || sm.nonDefault
             actionLabel: "Speed & sleep"
             onClicked: {
@@ -7974,9 +8419,16 @@ Item {
                 root.wakeChrome()
             }
         }
+        Text {
+            visible: root.cinemaHud
+            anchors.centerIn: parent
+            text: Number(mpv.speed.toFixed(2)) + "×"
+            color: theme.ink
+            font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
+        }
         // Playback-speed VALUE shown ONLY when non-default (semantic audit) — small gold badge.
         Rectangle {
-            visible: sm.nonDefault
+            visible: sm.nonDefault && !root.cinemaHud
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.rightMargin: 1
@@ -8009,6 +8461,13 @@ Item {
             font.weight: Font.DemiBold
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.85)
+        }
+        Pane {
+            parent: chrome
+            z: 39
+            shown: root.cinemaHud && sm.panelOpen
+            x: speedPopup.x; y: speedPopup.y; width: speedPopup.width; height: speedPopup.height
+            radius: 14; smoke: 0.6
         }
         Rectangle {
             id: speedPopup
@@ -8066,12 +8525,13 @@ Item {
                 function onActiveFocusChanged() { if (skipStepRepeater.activeFocus) speedScroll.reveal(speedPopup.skipStepTop, 58) }
             }
             radius: 14
-            color: Qt.rgba(0.04, 0.05, 0.07, 0.94)
+            color: root.cinemaHud ? "transparent" : Qt.rgba(0.04, 0.05, 0.07, 0.94)
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             // Absorb background clicks (parity spec F2).
             MouseArea { anchors.fill: parent; hoverEnabled: true; onClicked: root.wakeChrome() }
             Rectangle {
+                visible: !root.cinemaHud
                 // appletTail — the Plasma pointer: this popover belongs to that chip.
                 width: 8; height: 8
                 rotation: 45
@@ -8407,11 +8867,11 @@ Item {
                 })
             } else if (fm.focusReturnItem) { var target = fm.focusReturnItem; fm.focusReturnItem = null; root.restoreKeyboardFocus(target) }
         }
-        width: 48
-        height: 48
+        width: root.cinemaHud ? 40 : 48
+        height: width
         RoundButton {
             anchors.fill: parent
-            size: 48
+            size: fm.width
             icon: "aspect"
             active: fm.panelOpen || root.fillModeIndex !== 0
             actionLabel: "Aspect ratio"
@@ -8434,11 +8894,21 @@ Item {
             visible: fm.panelOpen
             z: 40
             width: 188
-            height: 56 + root.fillModes.length * 34
-            onVisibleChanged: if (visible) {
+            readonly property bool shortPopup: root.cinemaHud && bottomGlass.y - (topGlass.y + topGlass.height) < 76 + root.fillModes.length * 34
+            readonly property int rowStep: shortPopup ? 30 : 34
+            readonly property int firstRow: shortPopup ? 8 : 48
+            height: firstRow + root.fillModes.length * rowStep + 8
+            function positionPanel() {
+                if (!visible) return
                 var p = fm.mapToItem(chrome, 0, 0)
                 x = root.clamp(p.x + fm.width / 2 - width / 2, 10, chrome.width - width - 10)
-                y = p.y - height - 12
+                y = root.cinemaHud ? topGlass.y + topGlass.height + 10 : p.y - height - 12
+            }
+            onVisibleChanged: if (visible) positionPanel()
+            Connections {
+                target: chrome
+                function onWidthChanged() { Qt.callLater(fillPopup.positionPanel) }
+                function onHeightChanged() { Qt.callLater(fillPopup.positionPanel) }
             }
             radius: 14
             color: Qt.rgba(0.04, 0.05, 0.07, 0.94)
@@ -8447,6 +8917,7 @@ Item {
             // Absorb background clicks (parity spec F2).
             MouseArea { anchors.fill: parent; hoverEnabled: true; onClicked: root.wakeChrome() }
             Rectangle {
+                visible: !root.cinemaHud
                 width: 8; height: 8
                 rotation: 45
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -8456,6 +8927,7 @@ Item {
                 border.color: Qt.rgba(1, 1, 1, 0.14)
             }
             Text {
+                visible: !fillPopup.shortPopup
                 x: 18
                 y: 15
                 text: "Video"
@@ -8481,9 +8953,9 @@ Item {
                     required property int index
                     required property var modelData
                     x: 8
-                    y: 48 + index * 34
+                    y: fillPopup.firstRow + index * fillPopup.rowStep
                     width: parent.width - 16
-                    height: 32
+                    height: fillPopup.rowStep - 2
                     radius: 8
                     property bool selected: root.fillModeIndex === index
                     border.width: fillChoiceRepeater.activeFocus && fillChoiceRepeater.keyboardIndex === index ? 2 : 0

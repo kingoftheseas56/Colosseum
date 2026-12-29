@@ -2,11 +2,13 @@
 
 #include "mpvitem.h"
 
-#include <QByteArray>
+#include <QBuffer>
+#include <cmath>
 
 namespace {
 constexpr double kBucketSecs = 5.0;
 constexpr int kStallMs = 10000;   // torrent-HTTP seek can stall; never leave a zombie ffmpeg
+constexpr qint64 glassBucket = -1; // Outside the seek cache's non-negative timeline.
 }
 
 SeekThumbnailer::SeekThumbnailer(QObject *parent)
@@ -29,23 +31,94 @@ qint64 SeekThumbnailer::bucketOf(double timeSec)
     return static_cast<qint64>(timeSec / kBucketSecs) * static_cast<qint64>(kBucketSecs);
 }
 
-void SeekThumbnailer::request(const QUrl &source, double timeSec)
+// Only the rendered video item, never a window grab or a read from the bridge.
+// One asynchronous readback at a time. The owner resets on discontinuities.
+void SeekThumbnailer::sample(QQuickItem *video, const QUrl &source, double timeSec, bool nativeSurface)
 {
-    if (source.isEmpty())
+    if (source.isLocalFile() || !std::isfinite(timeSec) || timeSec < 0)
         return;
-    // Local files only. A thumbnail run is `ffmpeg -ss N -i <src> -frames:v 1`: over a torrent
-    // bridge URL the seek becomes a byte-range the swarm may not have yet, so ffmpeg sits for
-    // the full 10s stall window and gets killed — respawned on the next hover, killed again
-    // (Hemanth's session log, 2026-09-18: destroy-while-running every few minutes, each cycle
-    // pure CPU/process churn behind the film). The tooltip is timestamp-only for streams, the
-    // same silent fallback as a missing ffmpeg.
-    if (!source.isLocalFile())
+    captureFrame(video, source, bucketOf(timeSec), nativeSurface);
+}
+
+void SeekThumbnailer::sampleGlass(QQuickItem *video, const QUrl &source, bool nativeSurface)
+{
+    captureFrame(video, source, glassBucket, nativeSurface);
+}
+
+void SeekThumbnailer::captureFrame(QQuickItem *video, const QUrl &source, qint64 bucket, bool nativeSurface)
+{
+    if (!video || (!nativeSurface && !video->isVisible()) || video->width() <= 0 || video->height() <= 0
+        || source.isEmpty())
         return;
     if (source != m_source) {
         reset();
         m_source = source;
     }
+    if (m_capture || m_nativeCapture || m_cache.contains(bucket))
+        return;
+    if (nativeSurface) {
+        auto *player = qobject_cast<MpvItem *>(video);
+        if (!player || player->currentUrl() != source || !player->requestVideoSample())
+            return;
+        m_nativeCapture = connect(player, &MpvItem::videoSampleReady, this,
+            [this, bucket](const QImage &image) {
+                m_nativeCapture = {};
+                cacheSample(bucket, image);
+            }, Qt::SingleShotConnection);
+        return;
+    }
+    const auto size = video->size().toSize().scaled(320, 240, Qt::KeepAspectRatio);
+    if (size.isEmpty())
+        return;
+    m_capture = video->grabToImage(size);
+    if (!m_capture)
+        return;
+    connect(m_capture.data(), &QQuickItemGrabResult::ready, this, [this, bucket] {
+        auto capture = std::move(m_capture);
+        cacheSample(bucket, capture->image());
+    });
+}
+
+void SeekThumbnailer::cacheSample(qint64 bucket, const QImage &image)
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    // Discard detail before handing the scene colours to the controls window.
+    // Never store the backdrop in the hover history or the filesystem.
+    if (bucket == glassBucket) {
+        if (!image.isNull() && buffer.open(QIODevice::WriteOnly)
+            && image.scaled(80, 45, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).save(&buffer, "PNG"))
+            Q_EMIT glassReady(m_source, QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64()));
+        return;
+    }
+    if (image.isNull() || !buffer.open(QIODevice::WriteOnly)
+        || !image.save(&buffer, "JPEG", 75) || bytes.size() > 65536)
+        return;
+    const auto url = QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64());
+    m_cache.insert(bucket, new QString(url));
+    if (bucket == m_hover)
+        Q_EMIT thumbReady(bucket, url);
+}
+
+void SeekThumbnailer::request(const QUrl &source, double timeSec)
+{
+    if (source.isEmpty() || !std::isfinite(timeSec)) {
+        reset();
+        return;
+    }
+    if (source != m_source) {
+        reset();
+        m_source = source;
+    }
     const qint64 bucket = bucketOf(timeSec);
+    // An absent stream bucket explicitly clears the previous hover. Never
+    // approximate ranges from cacheTime or feed even loopback URLs to FFmpeg.
+    if (!source.isLocalFile()) {
+        m_hover = bucket;
+        const auto *hit = m_cache.object(bucket);
+        Q_EMIT thumbReady(bucket, hit ? *hit : QString());
+        return;
+    }
     if (const QString *hit = m_cache.object(bucket)) {
         Q_EMIT thumbReady(static_cast<double>(bucket), *hit);
         return;
@@ -79,6 +152,12 @@ const QString *SeekThumbnailer::nearestCached(qint64 bucket) const
 
 void SeekThumbnailer::reset()
 {
+    disconnect(m_nativeCapture);
+    m_nativeCapture = {};
+    if (m_capture)
+        m_capture->disconnect(this);
+    m_capture.clear();
+    m_hover = -1;
     killJob();
     m_pendingBucket = -1;
     m_cache.clear();
@@ -87,6 +166,8 @@ void SeekThumbnailer::reset()
 
 void SeekThumbnailer::startJob(qint64 bucket)
 {
+    if (!m_source.isLocalFile())
+        return;
     const QString ffmpeg = MpvItem::findFfmpeg();
     if (ffmpeg.isEmpty())
         return;                   // silent fallback: tooltip stays timestamp-only
@@ -97,7 +178,7 @@ void SeekThumbnailer::startJob(qint64 bucket)
     connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, &SeekThumbnailer::onJobFinished);
 
-    const QString src = m_source.isLocalFile() ? m_source.toLocalFile() : m_source.toString();
+    const QString src = m_source.toLocalFile();
     const QStringList args {
         QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error"),
         QStringLiteral("-ss"), QString::number(bucket),

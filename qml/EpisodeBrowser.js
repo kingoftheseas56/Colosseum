@@ -73,7 +73,9 @@ function episodesFor(videos, season, seriesId) {
                   : (seriesId + ":" + _season(v) + ":" + _episode(v)),
             "num": _episode(v),
             "season": _season(v),
-            "title": v.name || v.title || ("Episode " + _episode(v))
+            "title": v.name || v.title || ("Episode " + _episode(v)),
+            "thumbnail": String(v.thumbnail || v.episodeStill || ""),
+            "description": String(v.overview || v.description || "").trim()
         });
     }
     out.sort(function(a, b) { return a.num - b.num; });
@@ -92,6 +94,9 @@ function queueFrom(rows, showTitle, backdrop) {
             "type": "series",
             "id": r.id,
             "title": showTitle + " - S" + r.season + "E" + r.num,
+            "episodeName": r.title || "",
+            "episodeStill": r.thumbnail || "",
+            "description": r.description || "",
             "backdrop": backdrop || "",
             "season": r.season,
             "episode": r.num
@@ -110,7 +115,9 @@ function floorRows(queue) {
             "id": String(e.id || ""),
             "num": (e.episode !== undefined) ? e.episode : 0,
             "season": (e.season !== undefined) ? e.season : 0,
-            "title": String(e.title || ""),
+            "title": String(e.episodeName || e.name || e.title || ""),
+            "thumbnail": String(e.episodeStill || e.thumbnail || ""),
+            "description": String(e.overview || e.description || "").trim(),
             "queueIdx": i
         });
     }

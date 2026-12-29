@@ -753,6 +753,8 @@ qt_add_executable(colosseum
     tts/EdgeTtsClient.h
     tts/EdgeTtsWorker.cpp
     tts/EdgeTtsWorker.h
+    player/subsync/ReferenceSync.cpp
+    player/subsync/ReferenceSync.h
     player/caststore.cpp
     player/caststore.h
     player/downloadstore.cpp
@@ -954,6 +956,38 @@ target_include_directories(tankoyomi_addon_store PRIVATE ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(tankoyomi_addon_store PRIVATE Qt6::Core Qt6::Network colosseum_update_crypto)
 target_link_libraries(colosseum PRIVATE tankoyomi_addon_store colosseum_stream_picker)
 target_link_libraries(colosseum PRIVATE colosseum_lexbor)
+
+option(COLOSSEUM_SCENE_RECOGNITION "Build local Theatre face matching" OFF)
+if(COLOSSEUM_SCENE_RECOGNITION)
+    find_package(OpenCV 4.8 REQUIRED COMPONENTS core imgproc objdetect dnn)
+    find_package(Threads REQUIRED)
+    add_library(theatre_scene STATIC
+        player/scene/SceneRecognition.h
+        player/scene/SceneRecognition.cpp
+        player/scene/OpenCvFaces.cpp)
+    target_include_directories(theatre_scene PUBLIC player/scene PRIVATE ${OpenCV_INCLUDE_DIRS})
+    target_link_libraries(theatre_scene PRIVATE Threads::Threads ${OpenCV_LIBS})
+endif()
+
+if(NOT ANDROID)
+    # Keep the optional inference SDK off the application's public include path.
+    # The same scene, audio and facts owners are exercised by the focused tests.
+    add_library(theatre_scene_services STATIC
+        player/scene/SceneCredits.cpp player/scene/SceneCredits.h
+        player/scene/ScenePeople.cpp player/scene/ScenePeople.h
+        player/scene/SceneSoundtrack.cpp player/scene/SceneSoundtrack.h
+        player/scene/SceneVisual.cpp player/scene/SceneVisual.h
+        player/scene/SceneAudio.cpp player/scene/SceneAudio.h
+        player/scene/SceneFacts.cpp player/scene/SceneFacts.h)
+    target_link_libraries(theatre_scene_services PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Network)
+    if(TARGET theatre_scene)
+        target_link_libraries(theatre_scene_services PRIVATE theatre_scene)
+        target_compile_definitions(theatre_scene_services PRIVATE COLOSSEUM_SCENE_RECOGNITION=1)
+    endif()
+    target_link_libraries(colosseum PRIVATE theatre_scene_services)
+    target_sources(colosseum PRIVATE player/scene/SceneCoordinator.h player/scene/SceneCoordinator.cpp)
+endif()
+
 # Biblio PDFs in the comic reader: PDF pages render through the platform backend.
 target_sources(colosseum PRIVATE comicreader/ComicReaderPdf.h)
 if(ANDROID)
@@ -1143,6 +1177,7 @@ if(NOT ANDROID)
         player/livestore.h
         player/mpvitem.cpp
         player/mpvitem.h
+        player/subtitlesidecar.cpp
         player/seekthumbnailer.cpp
         player/seekthumbnailer.h
         player/mpvproperties.h

@@ -9,6 +9,7 @@
 
 #include <QDir>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QMutex>
 #include <QPointer>
 #include <MpvAbstractItem>
@@ -23,6 +24,7 @@
 
 #include "playerbackendcontract.h"
 
+namespace MpvOutput { class Policy; }
 class QProcess;
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -35,6 +37,7 @@ public:
     explicit MpvItem(QQuickItem *parent = nullptr);
     ~MpvItem() override;
     static bool nativeVideoAvailable();
+    bool requestVideoSample(bool forScene = false);
     Q_INVOKABLE bool enableNativeVideo(QWindow *host);
     Q_INVOKABLE void setNativeVideoPageVisible(bool visible);
 
@@ -181,6 +184,12 @@ public:
     Q_INVOKABLE void releaseVideoSurface() override;
     Q_INVOKABLE void restoreVideoSurface() override;
     Q_INVOKABLE void applyPlaybackProfile();
+    // default | hdr (automatic display negotiation) | sdr. Empty codecs disable
+    // passthrough. Only supply codecs confirmed for this named mpv audio device.
+    Q_INVOKABLE bool configureOutput(const QString &video, const QString &device,
+                                     const QStringList &codecs);
+    Q_PROPERTY(QVariantMap outputStatus READ outputStatus NOTIFY outputStatusChanged)
+    QVariantMap outputStatus() const { return m_outputStatus; }
     Q_INVOKABLE void refreshAudioOutput();
     Q_INVOKABLE QVariant playbackStat(const QString &name);
     Q_INVOKABLE void seekExact(double value);
@@ -226,6 +235,7 @@ public:
     Q_INVOKABLE void abortGifRecording();
 
 Q_SIGNALS:
+    void videoSampleReady(const QImage &image);
     void mediaTitleChanged();
     void currentUrlChanged();
     void playbackGenerationChanged();
@@ -249,6 +259,7 @@ Q_SIGNALS:
     void gifSaved(QString path);
     void gifFailed();
 
+    void outputStatusChanged();
     void fileStarted();
     void fileLoaded();
     void endFile(QString reason);
@@ -267,6 +278,9 @@ Q_SIGNALS:
 private:
     friend class tst_journey_play_video;
     void setupConnections();
+    void syncOutput();
+    QVariantMap m_outputStatus;
+    bool m_outputConfigured{false};
     void handlePlaybackEvent(const mpv_event &event);
     void emitNativePlaybackEvent(const QString &kind, qint64 entryId,
                                  quint64 generation);
@@ -338,10 +352,14 @@ private:
     // generation is advanced on the GUI thread; event state belongs exclusively
     // to MpvQt's controller thread, at the ordered load-command boundary.
     quint64 m_decodeGeneration{0};
+    bool m_samplingVideo = false;
     struct DecodeEvents {
         std::atomic<quint64> observationSerial{0};
         QObject *eventSource{nullptr}; // controller-thread owned native client
         quint64 reopenSeekSerial{0};
+        std::shared_ptr<MpvOutput::Policy> output;
+        QVariantMap lastOutput;
+        bool haveDeviceList{false};
         // Also fences a running direct adapter against derived destruction.
         QMutex lifetime;
         MpvItem *target{nullptr};

@@ -191,12 +191,14 @@ void installPlutoPaper(QQmlEngine &);
 #include "engine/VaultBookCoverProvider.h"
 #include "engine/VaultShelfEnrichment.h"
 #include "player/caststore.h"
+#include "player/subsync/ReferenceSync.h"
 #include "player/downloadstore.h"
 #include "player/livestore.h"
 #if defined(Q_OS_ANDROID)
 #include "platform/android/AndroidBootstrap.h"
 #else
 #include "player/mpvitem.h"
+#include "player/scene/SceneCoordinator.h"
 #include "player/seekthumbnailer.h"
 #include "player/windowmodestore.h"
 #endif
@@ -801,6 +803,7 @@ int main(int argc, char *argv[]) {
               qUtf8Printable(appDataMigration.logPath));
     }
 
+    qmlRegisterType<Colosseum::Player::ReferenceSync>("Colosseum.Player", 1, 0, "ReferenceSync");
     QString startupManifestPathOverride;
 #if defined(Q_OS_ANDROID)
     if (!Colosseum::Platform::bootstrapAndroidStartup(instanceAppData, &startupManifestPathOverride))
@@ -810,6 +813,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<MpvItem>("Colosseum.Player", 1, 0, "PlayerItem");
     qmlRegisterType<MpvItem>("Colosseum.Player", 1, 0, "MpvItem");
     qmlRegisterType<SeekThumbnailer>("Colosseum.Player", 1, 0, "SeekThumbnailer");
+    qmlRegisterType<SceneCoordinator>("Colosseum.Player", 1, 0, "SceneCoordinator");
 #endif
 #ifdef COLOSSEUM_PLAYER2
     // The Player 2 backend, opt-in (build flag COLOSSEUM_PLAYER2_IN_APP). Registering the types costs

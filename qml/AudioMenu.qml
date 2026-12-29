@@ -28,6 +28,7 @@ Item {
     // subtitle/speed/fill popovers, so rows above the short bottom dock stay clickable. Falls back
     // to the in-menu parent when no overlay is wired.
     property Item overlayParent: null
+    property real popupTop: 0  // Desktop top HUD. Zero keeps the original bottom launcher.
 
     signal toggleRequested(bool wasOpen)
     signal trackPicked(string trackId)
@@ -96,6 +97,11 @@ Item {
     function positionPanel(panel) {
         if (overlayParent) {
             var p = menu.mapToItem(overlayParent, 0, 0);
+            if (menu.popupTop > 0) {
+                panel.x = clampX(p.x + (menu.width - panel.width) / 2, 12, overlayParent.width - panel.width - 12)
+                panel.y = menu.popupTop
+                return
+            }
             panel.x = clampX(p.x + menu.width - panel.width, 10, overlayParent.width - panel.width - 10);
             panel.y = menu.compactPanel
                 ? clampX(p.y - panel.height - 10, 10, overlayParent.height - panel.height - 10)
@@ -121,7 +127,7 @@ Item {
     // glyph — no text pill, no live value on the face. Gold when the panel is open.
     Item {
         id: faceChip
-        width: menu.compactPanel ? 48 : 40
+        width: menu.compactPanel && menu.popupTop === 0 ? 48 : 40
         height: width
         Rectangle {
             anchors.fill: parent
@@ -133,8 +139,8 @@ Item {
         }
         PlayerIcon {
             anchors.fill: parent
-            kind: "audio"
-            ink: menu.panelOpen ? theme.gold : (menu.compactPanel || menu.many ? theme.ink : Qt.rgba(1, 1, 1, 0.35))
+            kind: menu.icon || "audio"
+            ink: menu.popupTop > 0 ? theme.ink : menu.panelOpen ? theme.gold : (menu.compactPanel || menu.many ? theme.ink : Qt.rgba(1, 1, 1, 0.35))
             accessibleName: menu.title
         }
         MouseArea {
@@ -157,7 +163,7 @@ Item {
     Rectangle {
         // appletTail — pointer at the chip. Sibling of the popover (in the chip's frame)
         // so the popover can keep clip:true without cutting the tail.
-        visible: menu.panelOpen && !menu.compactPanel
+        visible: menu.panelOpen && !menu.compactPanel && menu.popupTop === 0
         z: 31
         width: 8; height: 8
         rotation: 45
@@ -174,7 +180,8 @@ Item {
         visible: menu.panelOpen
         z: menu.overlayParent ? 40 : 30
         width: menu.compactPanel && menu.overlayParent ? Math.min(360, Math.max(1, menu.overlayParent.width - 20)) : 360
-        height: Math.min(menu.compactPanel && menu.overlayParent ? Math.max(1, menu.overlayParent.height - 20) : 360,
+        height: Math.min(menu.popupTop > 0 ? parent.height - menu.popupTop - 12
+                         : menu.compactPanel && menu.overlayParent ? Math.max(1, menu.overlayParent.height - 20) : 360,
                          94 + Math.max(1, (menu.tracks || []).length) * 54 + 44)
         onWidthChanged: menu.repositionPanel()
         onHeightChanged: menu.repositionPanel()
@@ -222,6 +229,7 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                visible: menu.popupTop === 0 || menu.many
                 text: (menu.tracks || []).length
                 color: theme.inkDimmer
                 font.family: theme.hud; font.features: ({ "tnum": 1 })
@@ -359,7 +367,7 @@ Item {
             x: 24
             y: 86
             width: parent.width - 48
-            text: "This file has one audio track."
+            text: menu.popupTop > 0 && !menu.count ? qsTr("No audio tracks available.") : "This file has one audio track."
             color: theme.inkDimmer
             font.family: theme.hud
             font.pixelSize: 13

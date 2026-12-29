@@ -50,6 +50,7 @@ Item {
         case "subtitle":       return "captions"           // Lucide 0.460 has no 'subtitles'
         case "speed":          return "gauge"              // playback speed
         case "search":         return "search"
+        case "scene":          return "info"
         case "folder":         return "folder-open"
         case "reset":          return "rotate-ccw"
         case "chevronLeft":    return "chevron-left"

@@ -116,13 +116,14 @@ class HomeServerServiceTest : public QObject {
     static QByteArray playbackResponse(const QByteArray &) {
         return R"({"PlaySessionId":"replay-session","MediaSources":[{"Id":"copy","SupportsDirectPlay":true,"Container":"mp4","MediaStreams":[{"Type":"Subtitle","Codec":"srt","Index":2,"IsExternal":true,"Language":"eng"}]}]})";
     }
-    static QString seedCopy(const std::shared_ptr<ServiceSecrets> &secrets, const QString &root, const QUrl &origin) {
+    static QString seedCopy(const std::shared_ptr<ServiceSecrets> &secrets, const QString &root, const QUrl &origin,
+                            const QString &itemId = "new") {
         if (!QDir().mkpath(root)) return {};
         HomeServerStore saved(secrets);
         if (!saved.activate("a", root)) return {};
         const auto id = saved.add({{"provider", "jellyfin"}, {"name", "Home"},
             {"origin", origin.toString()}, {"userId", "user"}}, "REPLAY_NATIVE_SECRET");
-        const auto item = HomeServerCatalog::normalizeJellyfinItem(movie("new"), {{"id", "films"}, {"name", "Films"}});
+        const auto item = HomeServerCatalog::normalizeJellyfinItem(movie(itemId), {{"id", "films"}, {"name", "Films"}});
         if (id.isEmpty() || !saved.replaceItems(id, QJsonArray{item})) return {};
         return id;
     }
@@ -260,6 +261,71 @@ private slots:
         service.reportPlayback(&player,key,30000,100000,false,"progress");
         QTest::qWait(100); QCOMPARE(server.requests.size(),count); QCOMPARE(count,2);
         QVERIFY(service.sources({{"type","movie"},{"id","tt1234567"}}).isEmpty());
+    }
+    void sceneSegmentsRequireCurrentUnambiguousJellyfinPlayback() {
+        QTemporaryDir dir;
+        ServiceHttp server;
+        auto secrets = std::make_shared<ServiceSecrets>();
+        const QString itemId = "12345678123412341234123456789abc";
+        QVERIFY(!seedCopy(secrets, dir.filePath("a"), server.origin(), itemId).isEmpty());
+        bool multiple = false;
+        server.response = [&multiple](const QByteArray &r) {
+            if (r.contains("/PlaybackInfo")) {
+                auto body = playbackResponse(r);
+                if (multiple) body.replace("\"MediaSources\":[", "\"MediaSources\":[{\"Id\":\"other\"},");
+                return body;
+            }
+            if (r.startsWith("GET /MediaSegments/")) return QByteArray(R"({"Items":[
+                {"ItemId":"12345678-1234-1234-1234-123456789ABC","Type":"Intro","StartTicks":10000000,"EndTicks":52000000,"Url":"REPLAY_NATIVE_SECRET"},
+                {"ItemId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Type":"Recap","StartTicks":0,"EndTicks":10000000},
+                {"ItemId":"12345678123412341234123456789abc","Type":"Preview","StartTicks":-1,"EndTicks":10000000},
+                {"ItemId":"12345678123412341234123456789abc","Type":"Outro","StartTicks":0,"EndTicks":2000000000},
+                {"ItemId":"12345678123412341234123456789abc","Type":"Unknown","StartTicks":0,"EndTicks":10000000}
+            ]})");
+            return QByteArray("{}");
+        };
+        HomeServerService service({secrets, dir.filePath("installation"), QUrl("https://plex.tv"), 1500, false});
+        service.activate("a", dir.filePath("a"));
+        const auto sources = service.sources({{"type","movie"},{"id","tt1234567"}});
+        QCOMPARE(sources.size(), 1);
+        const auto key = sources.first().toMap().value("infoHash").toString();
+        ServicePlayer player;
+        QSignalSpy ready(&service, &HomeServerService::sceneSegmentsReady);
+        QVERIFY(service.loadPlayback(&player, key));
+        QTRY_COMPARE(player.loads, 1);
+        QVERIFY(service.requestSceneSegments(&player, key).isEmpty());
+        service.reportPlayback(&player, key, 0, 100000, false, "start");
+        QVERIFY(service.requestSceneSegments(&player, key + "other").isEmpty());
+        auto requests = [&server] {
+            QList<QByteArray> result;
+            for (const auto &r : server.requests)
+                if (r.startsWith("GET /MediaSegments/")) result.append(r);
+            return result;
+        };
+        QVERIFY(requests().isEmpty());
+        const auto ticket = service.requestSceneSegments(&player, key);
+        QVERIFY(!ticket.isEmpty());
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(requests().size(), 1);
+        QVERIFY(requests().first().startsWith("GET /MediaSegments/" + itemId.toUtf8() + " HTTP/"));
+        QVERIFY(requests().first().contains("REPLAY_NATIVE_SECRET"));
+        QCOMPARE(ready.first().first().toString(), ticket);
+        const auto metadata = ready.first().last().toMap();
+        QCOMPARE(metadata.value("jellyfinItemId").toString(), itemId);
+        QCOMPARE(metadata.value("imdbId").toString(), QString("tt1234567"));
+        QVERIFY(!QJsonDocument::fromVariant(metadata).toJson().contains("REPLAY_NATIVE_SECRET"));
+        const QVariantMap intro{{"itemId", itemId}, {"type", "intro"}, {"startMs", 1000}, {"endMs", 5200}};
+        QCOMPARE(metadata.value("jellyfinSegments").toList(), QVariantList{intro});
+
+        QVERIFY(!service.requestSceneSegments(&player, key).isEmpty());
+        service.cancelPlayback(&player);
+        QTRY_COMPARE(requests().size(), 2);
+        multiple = true;
+        QVERIFY(service.loadPlayback(&player, key));
+        QTRY_COMPARE(player.loads, 2);
+        service.reportPlayback(&player, key, 0, 100000, false, "start");
+        QVERIFY(service.requestSceneSegments(&player, key).isEmpty());
+        QCOMPARE(ready.size(), 1);
     }
     void actualPlaybackEventsAndNaturalEnd() {
         QTemporaryDir dir; ServiceHttp server;

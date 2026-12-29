@@ -108,6 +108,7 @@ Item {
     // clickable — Qt bounds pointer delivery to the dock ancestor otherwise. When overlayParent
     // is null the popover falls back to its in-menu parent (keeps the component standalone/testable).
     property Item overlayParent: null
+    property real popupTop: 0  // Desktop top HUD. Zero keeps the original bottom launcher.
     // Confirm-before-close: a pick stays PENDING until mpv confirms the switch (via selectedId),
     // so a slow or rejected selection never looks identical to success.
     property string pendingId: ""
@@ -390,6 +391,11 @@ Item {
     function positionPanel(panel) {
         if (overlayParent) {
             var p = menu.mapToItem(overlayParent, 0, 0);
+            if (menu.popupTop > 0) {
+                panel.x = clampX(p.x + (menu.width - panel.width) / 2, 12, overlayParent.width - panel.width - 12)
+                panel.y = menu.popupTop
+                return
+            }
             panel.x = clampX(p.x + menu.width - panel.width, 10, overlayParent.width - panel.width - 10);
             panel.y = menu.touchInput
                 ? clampX(p.y - panel.height - 10, 10, overlayParent.height - panel.height - 10)
@@ -462,7 +468,7 @@ Item {
     // (Lucide 0.460 has no 'subtitles') with a small gold ACTIVE DOT when subtitles are on. No text.
     Item {
         id: faceChip
-        width: menu.compactPanel ? 48 : 40
+        width: menu.compactPanel && menu.popupTop === 0 ? 48 : 40
         height: width
         Rectangle {
             anchors.fill: parent
@@ -475,7 +481,7 @@ Item {
         PlayerIcon {
             anchors.fill: parent
             kind: "subtitle"
-            ink: (menu.panelOpen || menu.active) ? theme.gold : theme.inkDim
+            ink: menu.popupTop > 0 ? theme.ink : (menu.panelOpen || menu.active) ? theme.gold : theme.inkDim
             accessibleName: menu.title
         }
         // active dot — subtitles are ON
@@ -507,7 +513,7 @@ Item {
 
     Rectangle {
         // appletTail — pointer at the chip (sibling of the popover so clip stays on).
-        visible: menu.panelOpen && !menu.compactPanel
+        visible: menu.panelOpen && !menu.compactPanel && menu.popupTop === 0
         z: 31
         width: 8; height: 8
         rotation: 45
@@ -526,7 +532,8 @@ Item {
         z: menu.overlayParent ? 40 : 30
         width: menu.touchInput && menu.overlayParent
             ? Math.min(menu.panelWidth, Math.max(1, menu.overlayParent.width - 20)) : menu.panelWidth
-        height: menu.touchInput && menu.overlayParent
+        height: menu.popupTop > 0 ? Math.min(menu.bare ? 280 : menu.panelHeight, parent.height - menu.popupTop - 12)
+            : menu.touchInput && menu.overlayParent
             ? Math.min(menu.panelHeight, Math.max(1, menu.overlayParent.height - 20))
             : menu.bare ? Math.min(280, menu.panelHeight) : menu.panelHeight
         onHeightChanged: if (visible) menu.positionPanel(panel)
