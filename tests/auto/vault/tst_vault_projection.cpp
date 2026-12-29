@@ -9,6 +9,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
 #include <QKeyEvent>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -35,7 +36,15 @@ struct Fixture {
         config.confirmRoot(root);
         for (auto* timer : library.findChildren<QTimer*>()) timer->stop();
     }
+    QString artwork(const QString& name) const {
+        const auto path = temporary.filePath(name + QStringLiteral(".png"));
+        QImage image(8, 12, QImage::Format_RGB32);
+        image.fill(Qt::darkBlue);
+        if (!image.save(path)) return {};
+        return QUrl::fromLocalFile(path).toString();
+    }
     QList<VaultIndex::FileRow> rows(int count) const {
+        const QString cover = artwork(QStringLiteral("fixture"));
         QList<VaultIndex::FileRow> out;
         for (int i = 0; i < count; ++i) {
             VaultIndex::FileRow row;
@@ -53,7 +62,7 @@ struct Fixture {
             row.identitySynopsis = QStringLiteral("A retained synopsis");
             row.identityRating = 8.2;
             row.identityGenres = QStringLiteral("Drama");
-            row.coverRef = QStringLiteral("file:///fixture-inert.jpg");
+            row.coverRef = cover;
             row.durationSec = 600;
             row.admissionVerdict = QStringLiteral("Admitted");
             row.size = 10;
@@ -329,7 +338,7 @@ private slots:
 
     void largeProjectionYieldsAndArtworkKeepsMetadata() {
         Fixture fixture;
-        const auto rows = fixture.rows(800);
+        const auto rows = fixture.rows(2500);
         QVERIFY(fixture.index.publish(rows));
         QQuickWindow animationClock;
         animationClock.resize(1, 1);
@@ -351,14 +360,17 @@ private slots:
             Q_ARG(QString, rows.first().groupKey), Q_ARG(QString, QStringLiteral("file:///obsolete.jpg"))));
         auto revised = rows.first();
         revised.identityTitle = QStringLiteral("Updated during projection");
-        revised.coverRef = QStringLiteral("file:///revised-local.jpg");
+        revised.coverRef = fixture.artwork(QStringLiteral("revised"));
         QVERIFY(fixture.index.upsert(revised));
         QTimer initialHeartbeat;
         initialHeartbeat.setInterval(0);
         KeyReceiver initialInput;
+        qint64 firstShelfMs = -1;
         int beatsBeforeReady = 0;
         bool inputBeforeReady = false;
         connect(&initialHeartbeat, &QTimer::timeout, this, [&] {
+            if (firstShelfMs < 0 && engine.evaluate("projection.movies.length").toInt() > 0)
+                firstShelfMs = initialDuration.elapsed();
             if (engine.evaluate("projection.allItems.length").toInt() == 0) {
                 ++beatsBeforeReady;
                 inputBeforeReady = inputBeforeReady || initialInput.received;
@@ -366,14 +378,15 @@ private slots:
         });
         initialHeartbeat.start();
         QCoreApplication::postEvent(&initialInput, new QKeyEvent(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier));
-        QTRY_COMPARE(engine.evaluate("projection.allItems.length").toInt(), 800);
-        QVERIFY(!adapter->property("busy").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(engine.evaluate("projection.allItems.length").toInt(), rows.size(), 90000);
+        QTRY_VERIFY_WITH_TIMEOUT(!adapter->property("busy").toBool(), 30000);
         initialHeartbeat.stop();
         QVERIFY(beatsBeforeReady > 0);
         QVERIFY(inputBeforeReady);
         QCOMPARE(engine.evaluate("projection.movies[0].title").toString(), QStringLiteral("Updated during projection"));
-        QCOMPARE(engine.evaluate("projection.movies[0].cover").toString(), QStringLiteral("file:///revised-local.jpg"));
-        qInfo() << "800-group initial create/ready ms" << initialCreateMs << initialDuration.elapsed()
+        QCOMPARE(engine.evaluate("projection.movies[0].cover").toString(), revised.coverRef);
+        QVERIFY(firstShelfMs >= 0);
+        qInfo() << rows.size() << "groups, create/first shelf/ready ms" << initialCreateMs << firstShelfMs << initialDuration.elapsed()
                 << "heartbeat callbacks before ready" << beatsBeforeReady;
         QCOMPARE(engine.evaluate("projection.movies[0].runtimeText").toString(), QStringLiteral("10m"));
         QCOMPARE(engine.evaluate("projection.movies[0].imdbRating").toNumber(), 8.2);
@@ -382,6 +395,7 @@ private slots:
         QTimer producer, heartbeat;
         producer.setInterval(0);
         heartbeat.setInterval(0);
+        const QString resolved = fixture.artwork(QStringLiteral("resolved"));
         int emitted = 0, heartbeatDuringWork = 0;
         bool inputDuringWork = false;
         QElapsedTimer duration;
@@ -394,7 +408,7 @@ private slots:
                 QCoreApplication::postEvent(&key, new QKeyEvent(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier));
             if (key.received && emitted < 80) inputDuringWork = true;
             const auto& row = rows.at(emitted);
-            const QString cover = QStringLiteral("file:///resolved-%1.jpg").arg(emitted);
+            const QString cover = resolved;
             QVERIFY(QMetaObject::invokeMethod(&fixture.library, "browseArtworkReady",
                 Q_ARG(QString, row.groupKey), Q_ARG(QString, cover)));
             ++emitted;
@@ -403,13 +417,13 @@ private slots:
         heartbeat.start();
         producer.start();
         QTRY_COMPARE(emitted, 80);
-        QTRY_COMPARE(engine.evaluate("projection.movies[0].cover").toString(), QStringLiteral("file:///resolved-0.jpg"));
+        QTRY_COMPARE(engine.evaluate("projection.movies[0].cover").toString(), resolved);
         heartbeat.stop();
         QVERIFY(inputDuringWork);
         QVERIFY(heartbeatDuringWork > 0);
         QCOMPARE(engine.evaluate("projection.movies[0].imdbRating").toNumber(), 8.2);
         QCOMPARE(engine.evaluate("projection.movies[0].genres").toString(), QStringLiteral("Drama"));
-        qInfo() << "800 groups; 80 queued art updates; elapsed ms" << duration.elapsed()
+        qInfo() << rows.size() << "groups, 80 queued art updates, elapsed ms" << duration.elapsed()
                 << "heartbeat callbacks during work" << heartbeatDuringWork;
     }
 };

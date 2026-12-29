@@ -143,6 +143,23 @@ TestCase {
         library.reads = ({}); service.reads = 0
     }
     function noLibraryReads() { compare(Object.keys(library.reads).length,0); compare(service.reads,0) }
+    function test_hiddenLibraryCoalescesChangesAndClearsPrivateRows() {
+        adapter.suspended = true
+        library.movieTitle = "Changed offscreen"
+        for (let i = 0; i < 40; ++i) library.changed()
+        service.changed()
+        progress.changed()
+        wait(120)
+        noLibraryReads()
+        library.personalPathsChanged()
+        compare(adapter.movies.length, 0)
+        compare(adapter.allItems.length, 0)
+        compare(adapter.roots.length, 0)
+        adapter.suspended = false
+        tryVerify(() => adapter.movies[0]?.title === "Changed offscreen")
+        compare(library.reads.roots, 1)
+        compare(service.reads, 1)
+    }
     function test_reportsCurrentFolderAndEstimatesKnownWork() {
         library.scanning = true
         library.scanFolder = "/fixture/Dragon Ball"

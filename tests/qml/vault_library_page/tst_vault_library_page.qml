@@ -78,6 +78,7 @@ TestCase {
             property bool scanCanCancel: false
             property string scanPhase: "discovering"
             property int scanDone: 0
+            property var scanCounts: ({})
             property var mangaReview: []
             property var confirmedManga: []
             property string scanningRoot: "/private/stories"
@@ -656,7 +657,40 @@ TestCase {
         compare(position(progress), progressTop)
     }
 
-    function test_foregroundShowUsesItsPosterThenBackdrop() {
+    function test_scanPacesScenesIndependentlyOfFilesAndFinishesImmediately() {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        library.startIndexing(true)
+        const scene = (key, title) => ({root: library.scanningRoot, showPhase: "files",
+            title: {key: key, title: title}, showCover: suite.shelfCover, fileTotal: 2, fileDone: 1})
+        library.folderScan = scene("first", "First")
+        tryVerify(() => findChild(page, "vaultScanTitle")?.text === "First")
+        const title = findChild(page, "vaultScanTitle")
+        const summary = findChild(page, "vaultScanRecentlyIndexed")
+        const progress = findChild(page, "vaultScanTitleProgress")
+        for (let i = 0; i < 20; ++i) {
+            library.folderScan = scene("key" + i, "Next " + i)
+            library.scanCounts = {processed: i + 1, discovered: 200, complete: true}
+            wait(20)
+            compare(title.text, "First")
+        }
+        tryCompare(progress, "value", 20)
+        compare(progress.to, 200)
+        verify(summary.text.indexOf("20 of 200") >= 0)
+        verify(findChild(page, "vaultScanPhase").text.indexOf("complete") < 0)
+        wait(1800)
+        compare(title.text, "First")
+        tryCompare(title, "text", "Next 19", 5500)
+        tryCompare(findChild(page, "vaultScanPresentation"), "blend", 1)
+        library.folderScan = scene("last", "Last")
+        compare(title.text, "Next 19")
+        library.finishIndexing()
+        library.folderScan = {}
+        tryCompare(findChild(page, "vaultHeader"), "visible", true, 1500)
+        tryVerify(() => !findChild(page, "vaultScanPresentation"), 1500)
+    }
+
+    function test_foregroundShowKeepsItsPosterThroughCatalogueLookup() {
         const library = createTemporaryObject(scanLibraryComponent, suite)
         model.library = library
         library.startIndexing(true)
@@ -683,8 +717,8 @@ TestCase {
 
         library.folderScan = Object.assign({}, fixture, {showPhase:"catalogue"})
         tryCompare(backdrop, "status", Image.Ready)
-        tryCompare(backdrop, "opacity", 1)
-        tryCompare(poster, "opacity", 0)
+        tryCompare(backdrop, "opacity", 0)
+        tryCompare(poster, "opacity", 1)
         compare(findChild(page, "vaultScanPhase").text, "Loading the Theatre catalogue")
         verify(!findChild(page, "vaultScanFile"))
 

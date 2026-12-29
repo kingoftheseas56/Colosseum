@@ -145,6 +145,7 @@ signals:
     void titleProgressChanged(const QVariantMap& progress);
     void progress(const QString& root, int done, int total, const QString& currentName);
     void scanFinished(const QString& root, const QVariantList& slices, bool cancelled);
+    void fileCounts(int processed, int discovered, bool discoveryComplete);
     void scanActivity(const QString& root, int done, int discovered, const QString& phase);
     void publicationFinished(bool published, bool cancelled, bool scannedUserRoot);
     void indexPublished(const QString& root, int itemCount);

@@ -1533,7 +1533,64 @@ QStringList VaultIndex::kinds() const
     return out;
 }
 
+// The first shelf pass needs ordering and identity keys only. Resolve metadata
+// and artwork for a few keys per frame, never for the whole index on open.
+QVariantList VaultIndex::shelfKeys() const
+{
+    QVariantList keys;
+    if (!isOpen()) return keys;
+    QSqlQuery query(m_db);
+    query.setForwardOnly(true);
+    if (!query.exec(QStringLiteral(
+        "SELECT kind,groupKey FROM files WHERE kind IN ('video','book','audio','comic')"
+        " GROUP BY kind,groupKey ORDER BY CASE kind WHEN 'video' THEN 0 WHEN 'book' THEN 1"
+        " WHEN 'audio' THEN 2 ELSE 3 END, groupTitle COLLATE NOCASE, groupKey"))) return keys;
+    while (query.next())
+        keys.append(QVariantMap{{"kind", query.value(0)}, {"key", query.value(1)}});
+    return keys;
+}
+
+QStringList VaultIndex::videoIds() const
+{
+    QStringList ids;
+    if (!isOpen()) return ids;
+    QSqlQuery query(m_db);
+    query.setForwardOnly(true);
+    if (query.exec(QStringLiteral("SELECT id FROM files WHERE kind = 'video'")))
+        while (query.next()) ids.append(query.value(0).toString());
+    return ids;
+}
+
+QList<VaultIndex::FileRow> VaultIndex::rootStatusRows(const QString& rootPath) const
+{
+    QList<FileRow> rows;
+    if (!isOpen()) return rows;
+    QSqlQuery query(m_db);
+    query.setForwardOnly(true);
+    query.prepare(QStringLiteral("SELECT id,groupKey,kind,path,away,errorState,errorDetail"
+                                 " FROM files WHERE rootPath = ? ORDER BY subtreePath,sortKey"));
+    query.addBindValue(rootPath);
+    if (!query.exec()) return rows;
+    while (query.next()) {
+        FileRow r;
+        r.id = query.value(0).toString();
+        r.groupKey = query.value(1).toString();
+        r.kind = query.value(2).toString();
+        r.path = query.value(3).toString();
+        r.away = query.value(4).toBool();
+        r.errorState = query.value(5).toString();
+        r.errorDetail = query.value(6).toString();
+        rows.append(std::move(r));
+    }
+    return rows;
+}
+
 QVariantList VaultIndex::groupsForKind(const QString& kind) const
+{
+    return groupsForShelf(kind, {});
+}
+
+QVariantList VaultIndex::groupsForShelf(const QString& kind, const QString& key) const
 {
     QVariantList out;
     if (!isOpen())
@@ -1566,9 +1623,13 @@ QVariantList VaultIndex::groupsForKind(const QString& kind) const
         "   AND f2.identitySource <> '' AND f2.identitySuppressed = 0 ORDER BY f2.sortKey LIMIT 1) AS identityWorld,"
         " (SELECT f2.identityYear FROM files f2 WHERE f2.groupKey = files.groupKey"
         "   AND f2.identitySource <> '' AND f2.identitySuppressed = 0 ORDER BY f2.sortKey LIMIT 1) AS identityYear"
-        " FROM files WHERE kind = ? GROUP BY groupKey"
-        " ORDER BY groupTitle COLLATE NOCASE"));
+        " FROM files %1 WHERE kind = ? %2 GROUP BY groupKey ORDER BY groupTitle COLLATE NOCASE")
+        // Without statistics SQLite otherwise scans every file of the same
+        // medium once per title. The exact-group paths have a much narrower index.
+        .arg(key.isEmpty() ? QString() : QStringLiteral("INDEXED BY idx_files_group_sort"),
+             key.isEmpty() ? QString() : QStringLiteral("AND groupKey = ?")));
     q.addBindValue(kind);
+    if (!key.isEmpty()) q.addBindValue(key);
     if (q.exec()) {
         while (q.next()) {
             QVariantMap m;
@@ -1617,9 +1678,13 @@ QVariantList VaultIndex::projectFiles(const QString& key, const QString& kind, b
         "       , synopsis, metadataSource, identityId, identityTitle, identitySource,"
         " identitySynopsis, identityCoverUrl, identityWorld, identityYear, identitySuppressed,"
         " identityState, identityCandidateCount, embeddedTitle, identityType, identityRating, identityGenres"
-        " FROM files WHERE %1"
-        " ORDER BY CASE WHEN kind IN ('audio', 'comic') THEN '' ELSE subfolder END COLLATE NOCASE, sortKey").arg(exactGroup
-            ? QStringLiteral("groupKey = ? AND kind = ?") : QStringLiteral("subtreePath = ?")));
+        " FROM files %1 ORDER BY %2 COLLATE NOCASE, sortKey").arg(
+            exactGroup ? QStringLiteral("INDEXED BY idx_files_group_sort WHERE groupKey = ? AND kind = ?")
+                       : QStringLiteral("WHERE subtreePath = ?"),
+            // A physical folder lists loose files first. Only a logical album
+            // or manga series can span folders in a single track/chapter order.
+            exactGroup && (kind == QLatin1String("audio") || kind == QLatin1String("comic"))
+                ? QStringLiteral("''") : QStringLiteral("subfolder")));
     q.addBindValue(key);
     if (exactGroup) q.addBindValue(kind);
     if (q.exec()) {

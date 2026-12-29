@@ -210,6 +210,10 @@ public:
     Q_INVOKABLE int itemCount() const;
     Q_INVOKABLE int itemCountForKind(const QString& kind) const;
     Q_INVOKABLE QStringList kinds() const;                        // distinct, sorted
+    QVariantList shelfKeys() const;
+    QStringList videoIds() const;
+    QVariantList groupsForShelf(const QString& kind, const QString& key) const;
+    QList<FileRow> rootStatusRows(const QString& rootPath) const;
     Q_INVOKABLE QVariantList groupsForKind(const QString& kind) const; // [{groupKey,subtreePath,groupTitle,kind,count}]
     Q_INVOKABLE QVariantList filesForGroup(const QString& kind, const QString& groupKey) const;
     Q_INVOKABLE QVariantList filesInSubtree(const QString& subtreePath) const; // natural order, grouped by subfolder

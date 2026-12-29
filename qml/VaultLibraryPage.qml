@@ -73,7 +73,7 @@ FocusScope {
     readonly property string libraryStatus: adapter.indexingStatus || adapter.shelfArtworkStatus
         || (updatingEmptyShelves ? qsTr("Loading Vault library…") : "")
     readonly property var titleScans: adapter.indexing ? (adapter.library?.titleScanProgress || {}) : ({})
-    readonly property var searchRows: adapter.search(searchQuery, "all", currentView === "server" ? currentServer : "")
+    readonly property var searchRows: !searchViewActive ? [] : adapter.search(searchQuery, "all", currentView === "server" ? currentServer : "")
     readonly property var selectedServer: adapter.providers.find(s => s.id === currentServer) || ({})
     signal backRequested()
     signal addFolderRequested()
@@ -90,7 +90,10 @@ FocusScope {
         category: "vaultBrowseV1"
         property bool railExpanded: true
     }
-    VaultLibraryAdapter { id: ownedAdapter }
+    VaultLibraryAdapter {
+        id: ownedAdapter
+        suspended: !root.visible || root.scanScreenActive || root.adapter !== ownedAdapter
+    }
     function chooseImportFolder(path) {
         pickerPath = path
         desktopChoosing = false
@@ -241,6 +244,10 @@ FocusScope {
             if (root.currentView === "server" && !root.selectedServer.connected) root.backToPreviousView()
         }
     }
+    function resumeSearch(query) {
+        bar.query = query
+        openSearch()
+    }
     function openSearch() { if (!scanScreenActive) bar.focusSearch() }
     function leaveSearchView() { bar.query = "" }
     // ── Android: All files access card, folder chooser, away and recovery ──
@@ -283,7 +290,27 @@ FocusScope {
         if (androidAddStep === "access" && androidAccessGranted()) androidAddStep = "chooser"
         rescanOnReturn()
     }
+    function dismissTransientViews() {
+        musicSources.cancel()
+        mangaMatchQueue = []
+        identifyDialog.close()
+        extrasDialog.close()
+        mangaReview.close()
+        if (providerConnection.item) providerConnection.item.close()
+        if (sources.open) sources.close()
+        desktopChoosing = false
+        androidAddStep = ""
+        notice = ""
+        bar.query = ""
+        navigationFocus = null
+        if (!scanScreenActive) {
+            currentView = "home"
+            currentServer = ""
+            viewHistory = []
+        }
+    }
     function openRoutine() {
+        if (!visible) return
         syncStorageAccess()
         admission.initialize()
         rescanOnReturn()
@@ -611,12 +638,16 @@ FocusScope {
     }
     Keys.onReleased: event => { if (tvNav.titleTvMode) tvNav.handleRelease(event) }
     Keys.onEscapePressed: event => { handleBack(); event.accepted = true }
-    Component.onCompleted: {
-        if (scanScreenActive) showScanResults(folderScan.root, "", "")
+    property bool pageReady: false
+    function enterPage() {
+        if (!visible || !pageReady) return
+        if (scanScreenActive && currentView !== "import") showScanResults(folderScan.root, "", "")
         else if (!tvNav.titleTvMode) forceActiveFocus()
         Qt.callLater(root.openRoutine)
         Qt.callLater(root.openMangaReview)
     }
+    Component.onCompleted: { pageReady = true; enterPage() }
+    onVisibleChanged: enterPage()
     Item {
     anchors.fill: parent
     visible: !root.scanScreenActive
@@ -628,7 +659,7 @@ FocusScope {
     Loader {
         id: content
         objectName: "vaultLibraryContent"
-        active: !root.scanScreenActive
+        active: !root.scanScreenActive && (root.visible || root.currentView === "home")
         x: sidebar.x + (root.narrowPortrait ? sidebar.collapsedWidth + 12
             : sidebar.width + theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
         y: theme.vaultSidebarTop
@@ -651,7 +682,7 @@ FocusScope {
     }
     Loader {
         id: folderPicker
-        active: !!admission.selection.root
+        active: root.visible && !!admission.selection.root
         visible: !tvNav.titleTvMode || active
         z: 26
         x: content.x
@@ -753,7 +784,7 @@ FocusScope {
     Connections {
         target: root.adapter.library
         ignoreUnknownSignals: true
-        function onFolderImportStarted(path, displayPath, volume) { root.showScanResults(path, displayPath, volume) }
+        function onFolderImportStarted(path, displayPath, volume) { if (root.visible) root.showScanResults(path, displayPath, volume) }
         function onIndexingFailed() {
             if (root.importRoot === root.adapter.library?.scanningRoot || root.currentView === "import")
                 root.importOutcome = "failed"
@@ -782,7 +813,7 @@ FocusScope {
         id: scanScreen
         anchors.fill: parent
         z: 30
-        active: root.scanScreenActive
+        active: root.visible && root.scanScreenActive
         visible: !tvNav.titleTvMode || active
         sourceComponent: VaultScanPresentation {
             adapter: root.adapter

@@ -48,12 +48,14 @@ class VaultLibrary : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(int revision READ revision NOTIFY changed)
+    Q_PROPERTY(int shelfRevision READ shelfRevision NOTIFY changed)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(bool firstFolderIndexing READ firstFolderIndexing NOTIFY firstFolderIndexingChanged)
     Q_PROPERTY(bool scanCanCancel READ scanCanCancel NOTIFY scanProgressChanged)
     Q_PROPERTY(int itemCount READ itemCount NOTIFY changed)
     // ── scan pill ──
     Q_PROPERTY(QString scanningRoot READ scanningRoot NOTIFY scanProgressChanged)
+    Q_PROPERTY(QVariantMap scanCounts READ scanCounts NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
     Q_PROPERTY(QVariantMap titleScanProgress READ titleScanProgress NOTIFY titleScanProgressChanged)
@@ -107,6 +109,8 @@ public:
     }
 
     int revision() const { return m_revision; }
+    // Episode links change detail and import results, not shelf membership or shelf items.
+    int shelfRevision() const { return m_revision - m_episodeOnlyChanges; }
     bool scanning() const { return m_scanning || m_watcherScanning; }
     bool firstFolderIndexing() const { return m_firstFolderIndexing; }
     bool scanCanCancel() const { return m_scanning && m_scanPhase != QLatin1String("publishing"); }
@@ -125,6 +129,7 @@ public:
     QVariantList mangaReview() const { return m_mangaReview; }
     void setImportMangaIdentityCatalogue(MalCatalog* catalogue);
     Q_INVOKABLE void confirmMangaReview(const QStringList& selected);
+    QVariantMap scanCounts() const { return m_scanCounts; }
     int scanDone() const { return m_scanDone; }
     int scanTotal() const { return m_scanTotal; }
     QVariantMap titleScanProgress() const { return m_titleScanProgress; }
@@ -155,6 +160,8 @@ public:
     // is not any indexed group may use the kind-filtered physical subtree route for legacy
     // browse callers; an existing group of another kind never falls through to that route.
     Q_INVOKABLE QVariantList series(const QString& kind) const;
+    Q_INVOKABLE QVariantList shelfKeys() const;
+    Q_INVOKABLE QVariantMap shelfGroup(const QString& kind, const QString& key) const;
     Q_INVOKABLE void prioritizeShelfArtwork(const QStringList& groupKeys);
     Q_INVOKABLE QVariantList items(const QString& kind, const QString& seriesKey) const;
     Q_INVOKABLE QVariantList matchedMangaFiles(const QString& groupKey, const QString& identityId) const;
@@ -164,7 +171,6 @@ public:
     Q_INVOKABLE QVariantList audiobookCopiesForTitle(const QString& title) const;
     Q_INVOKABLE QVariantList musicAlbumEvidence(const QString& groupKey) const;
     Q_INVOKABLE QString availableMusicPath(const QString& groupKey, const QString& fileId) const;
-    Q_INVOKABLE void importShowPosterReady(const QString& key);
     Q_INVOKABLE void requestTheatreCatalogue(const QString& identity);
     Q_INVOKABLE void receiveTheatreCatalogue(const QString& imdb, const QVariantList& videos);
     Q_INVOKABLE QVariantMap shelfEpisode(const QString& seriesKey, const QString& id) const;
@@ -414,6 +420,7 @@ signals:
 private:
     QVariantList projectItems(const QString& kind, const QString& seriesKey, bool shelf) const;
     std::function<QVariantMap(const QString&, const QString&)> m_bookIdentityDisplay;
+    QVariantList projectSeries(const QString& kind, const QString& onlyKey) const;
     void setScanning(bool scanning);
     void beginFolderScan(const QString& root, bool rescan);
 
@@ -522,6 +529,7 @@ private:
     VaultArtworkResolver* m_artworkResolver = nullptr;
     QString m_downloadsRootPath;
     int m_revision = 0;
+    int m_episodeOnlyChanges = 0;
     // Derived once from indexed video rows per library/config revision; never persisted.
     mutable int m_supplementalRevision = -1;
     mutable int m_supplementalConfigRevision = -1;
@@ -577,6 +585,7 @@ private:
     int m_selectionOffset = 0;
     int m_selectionPage = 0;
     bool m_selectionCursorMore = false;
+    QVariantMap m_scanCounts;
     int m_scanDone = 0;
     int m_scanTotal = 0;
     QVariantList m_candidate;

@@ -14,6 +14,7 @@ FocusScope {
     property bool rescan: false
     property var titleScans: ({})
     property var titles: []
+    property bool loadingTitles: true
     property var selectedTitle: null
     property var localFiles: []
     readonly property var library: adapter.library
@@ -31,7 +32,7 @@ FocusScope {
     readonly property string heading: selectedTitle ? qsTr("Files kept local")
         : outcome === "failed" ? qsTr("Indexing could not finish")
         : outcome === "cancelled" ? qsTr("Indexing stopped")
-        : scanning || cataloguePending ? qsTr("Indexing") : rescan ? qsTr("Folder indexed") : qsTr("Folder added")
+        : loadingTitles || scanning || cataloguePending ? qsTr("Indexing") : rescan ? qsTr("Folder indexed") : qsTr("Folder added")
     readonly property string sourceLabel: volume || source.name || folder
     readonly property int fileCount: Number(source.fileCount ?? titles.reduce((count, title) => count + title.count, 0))
     signal titleRequested(var title)
@@ -68,6 +69,7 @@ FocusScope {
     }
 
     onFolderChanged: {
+        loadingTitles = true
         titles = []
         selectedTitle = null
         localFiles = []
@@ -82,9 +84,10 @@ FocusScope {
     }
     Timer {
         id: refresh
-        interval: 250
+        interval: page.loadingTitles ? 1 : 350
         onTriggered: {
             page.titles = page.adapter.call("folderImportTitles", [page.folder], [])
+            page.loadingTitles = false
             if (page.selectedTitle)
                 page.localFiles = page.adapter.call("folderImportLocalFiles", [page.folder, page.selectedTitle.key], [])
         }
@@ -161,7 +164,7 @@ FocusScope {
         }
         Text {
             Layout.fillWidth: true
-            visible: !page.scanning && !page.selectedTitle && !page.rows.length && !page.outcome
+            visible: !page.loadingTitles && !page.scanning && !page.selectedTitle && !page.rows.length && !page.outcome && !page.fileCount
             text: page.source.offline === true ? qsTr("Reconnect the drive to access this folder.")
                 : qsTr("Vault found no supported files in this folder.")
             font.family: theme.ui

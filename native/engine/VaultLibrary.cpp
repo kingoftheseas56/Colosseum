@@ -312,6 +312,14 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
             m_titleScanProgress.insert(changes);
             emit titleScanProgressChanged();
         });
+        connect(m_scanner, &VaultScanner::fileCounts, this, [this](int processed, int discovered, bool complete) {
+            if (m_folderScanRoot.isEmpty()) return;
+            if (m_scanCounts.value("processed").toInt() == processed
+                && m_scanCounts.value("discovered").toInt() == discovered
+                && m_scanCounts.value("complete").toBool() == complete) return;
+            m_scanCounts = {{"processed", processed}, {"discovered", discovered}, {"complete", complete}};
+            emit scanProgressChanged();
+        });
         connect(m_scanner, &VaultScanner::scanActivity, this, &VaultLibrary::setScanActivity);
         connect(m_scanner, &VaultScanner::activeTitleChanged, this, [this](const QVariantMap& title) {
             if (m_folderScanRoot != title.value(QStringLiteral("root")).toString()
@@ -913,6 +921,7 @@ void VaultLibrary::runEpisodeMatch()
     const auto paths = episodeMatchPaths(group, identity, &title);
     if (paths.isEmpty() || title.isEmpty() || catalogue.videos.isEmpty()) {
         if (m_episodeMatches.remove(group)) {
+            ++m_episodeOnlyChanges;
             ++m_revision;
             emit changed();
         }
@@ -947,6 +956,7 @@ void VaultLibrary::runEpisodeMatch()
             m_episodeMatches.insert(group, {identity, fingerprint, extra});
             qInfo() << "Vault episode matcher:" << identity << paths.size() << "files," << extra.size() << "additional links";
             if (changedMatches) {
+                ++m_episodeOnlyChanges;
                 ++m_revision;
                 emit changed();
             }
@@ -1078,7 +1088,24 @@ void VaultLibrary::setImdbCatalog(ImdbCatalog* catalog)
     emit changed();
 }
 
+QVariantList VaultLibrary::shelfKeys() const
+{
+    if (!m_index || m_index->isPreparingPersonalPaths()) return {};
+    return m_index->shelfKeys();
+}
+
+QVariantMap VaultLibrary::shelfGroup(const QString& kind, const QString& key) const
+{
+    if (key.isEmpty() || !m_index || m_index->isPreparingPersonalPaths()) return {};
+    return projectSeries(kind == QLatin1String("comic") ? QStringLiteral("manga") : kind, key).value(0).toMap();
+}
+
 QVariantList VaultLibrary::series(const QString& kind) const
+{
+    return projectSeries(kind, {});
+}
+
+QVariantList VaultLibrary::projectSeries(const QString& kind, const QString& onlyKey) const
 {
     const bool deferComicArchives = m_scanner && m_scanner->defersComicArchives();
     const bool mangaView = kind == QLatin1String("manga");
@@ -1087,25 +1114,35 @@ QVariantList VaultLibrary::series(const QString& kind) const
     const auto indexKind = mangaView ? QStringLiteral("comic") : kind;
     // groupsForKind → [{groupKey, subtreePath, groupTitle, kind, count}]. Normalize to the
     // shelf's series shape { key, title, kind, count, subtreePath } (key == groupKey).
-    const QVariantList groups = m_index->groupsForKind(indexKind);
-    const auto kindRows = m_index->rowsForKind(indexKind);
+    const QVariantList groups = m_index->groupsForShelf(indexKind, onlyKey);
+    const auto kindRows = onlyKey.isEmpty() ? m_index->rowsForKind(indexKind) : m_index->rowsForGroup(onlyKey);
     const int configRevision = m_config ? m_config->revision() : -1;
     const bool countSupplemental = kind == QLatin1String("video")
-        && (m_supplementalRevision != m_revision || m_supplementalConfigRevision != configRevision);
-    if (countSupplemental) m_supplementalCounts.clear();
+        && (m_supplementalRevision != shelfRevision() || m_supplementalConfigRevision != configRevision);
+    if (countSupplemental) {
+        m_supplementalCounts.clear();
+        // Extras can belong to groups other than the one currently being painted.
+        if (m_config && !onlyKey.isEmpty()) {
+            for (const auto& id : m_index->videoIds()) {
+                const auto parent = m_config->extrasParent(id);
+                if (!parent.isEmpty() && !m_config->isHidden(id)) ++m_supplementalCounts[parent];
+            }
+        }
+    }
     QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
     for (const auto& row : kindRows) {
+        if (row.kind != indexKind) continue;
         if ((mangaView && !VaultScanner::mangaArchive(row.path, row.groupKey))
             || (deferComicArchives && VaultScanner::deferredComicArchive(row.path, row.kind, row.groupKey)))
             continue;
         rowsByGroup[row.groupKey].append(row);
-        if (countSupplemental && m_config && !m_config->isHidden(row.id)) {
+        if (countSupplemental && onlyKey.isEmpty() && m_config && !m_config->isHidden(row.id)) {
             const auto parent = m_config->extrasParent(row.id);
             if (!parent.isEmpty()) ++m_supplementalCounts[parent];
         }
     }
     if (countSupplemental) {
-        m_supplementalRevision = m_revision;
+        m_supplementalRevision = shelfRevision();
         m_supplementalConfigRevision = configRevision;
     }
     QVariantList out;
@@ -1126,7 +1163,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
         } else {
             allHidden = false;
         }
-        if (allHidden)
+        if (allHidden && onlyKey.isEmpty())
             continue;
         // An explicitly filed extra stops being an unmatched title while its
         // parent still exists. Removing the parent makes orphaned files visible.
@@ -1137,6 +1174,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
             }))
             continue;
         QVariantMap s;
+        if (allHidden) s.insert(QStringLiteral("hidden"), true);
         s.insert(QStringLiteral("key"), groupKey);
         s.insert(QStringLiteral("localTitle"), m.value(QStringLiteral("groupTitle")));
         const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
@@ -1204,7 +1242,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
         if (factKind.isEmpty() && !groupRows.isEmpty())
             factKind = groupRows.first().kind; // comic/book — the frame-grab rung no-ops for these
         QString coverUrl = localRef;
-        if (m_artworkResolver) {
+        if (m_artworkResolver && !allHidden) {
             VaultArtworkResolver::RowFacts facts;
             facts.rowKey = groupKey;
             facts.kind = factKind;
@@ -2097,7 +2135,7 @@ QVariantList VaultLibrary::rootsDetail() const
             ? QString() : QFileInfo(displayPath.isEmpty() ? path : QDir::fromNativeSeparators(displayPath)).fileName();
         row.insert(QStringLiteral("name"), name.isEmpty() ? path : name);
         auto rootRows
-            = m_index ? m_index->rowsForRoot(path) : QList<VaultIndex::FileRow>();
+            = m_index ? m_index->rootStatusRows(path) : QList<VaultIndex::FileRow>();
         if (m_scanner && m_scanner->defersComicArchives()) {
             rootRows.removeIf([](const VaultIndex::FileRow& file) {
                 return VaultScanner::deferredComicArchive(file.path, file.kind, file.groupKey);
@@ -2394,9 +2432,18 @@ QVariantList VaultLibrary::summarizeImportTitles(const QString& path, const QStr
         if (artwork && m_artworkResolver) {
             QString cover;
             if (artwork->kind == QLatin1String("video")) {
-                cover = resolveVideoLeafCoverRef({*artwork}, m_artworkResolver, key);
-                if (title.identity.startsWith(QLatin1String("imdb:tt")))
-                    entry.insert(QStringLiteral("backdrop"), videoBackdropUrl(title.identity.mid(5)));
+                // The scan presents the title's poster, never a random video
+                // frame. Leave path empty to skip the thumbnail fallback.
+                VaultArtworkResolver::RowFacts facts;
+                facts.kind = artwork->kind;
+                facts.rowKey = key;
+                facts.localRef = artwork->coverRef;
+                facts.priority = true;
+                if (!artwork->identitySuppressed) {
+                    facts.identityId = artwork->identityId;
+                    facts.posterUrl = artwork->identityCoverUrl;
+                }
+                cover = m_artworkResolver->resolve(facts);
             } else {
                 VaultArtworkResolver::RowFacts facts;
                 facts.rowKey = key;
@@ -2928,6 +2975,7 @@ QVariantMap VaultLibrary::folderScan() const
 void VaultLibrary::beginFolderScan(const QString& root, bool rescan)
 {
     ++m_folderScanSerial;
+    m_scanCounts.clear();
     m_folderScanRoot = root;
     m_folderScanRescan = rescan;
     m_fileTraceGroup.clear();
@@ -2957,14 +3005,6 @@ void VaultLibrary::finishFolderScan()
     m_folderScanFinishedTitles.clear();
     m_folderScanCatalogues.clear();
     emit folderScanChanged();
-}
-
-void VaultLibrary::importShowPosterReady(const QString& key)
-{
-    if (m_importShows.isEmpty() || m_importShows.first().key != key
-        || m_importShows.first().phase != ShowPhase::Poster) return;
-    // Allow the ready image to paint before a cache hit can advance the screen.
-    m_showTimer->start(32);
 }
 
 void VaultLibrary::advanceImportShow()
@@ -3006,8 +3046,8 @@ void VaultLibrary::advanceImportShow()
             show.cover = cached.isEmpty() ? QString() : QUrl::fromLocalFile(cached).toString();
         }
         show.phase = show.identity.isEmpty() ? ShowPhase::Files : ShowPhase::Poster;
-        // An absent poster or an unmounted Vault page must not stall local importing.
-        m_showTimer->start(show.phase == ShowPhase::Poster ? 8000 : 0);
+        // Poster decoding and the cinematic hold are independent of catalogue work.
+        m_showTimer->start(0);
         emit folderScanChanged();
         return;
     }

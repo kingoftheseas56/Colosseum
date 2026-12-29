@@ -766,7 +766,7 @@ Window {
         if (historyStatsLayer.active) return historyStatsLayer
         if (syncCenterLayer.active) return syncCenterLayer
         if (downloadsLayer.active) return downloadsLayer
-        if (vaultLayer.open) return vaultLayer
+        if (vaultLayer.open) return vaultPageLoader
         if (feriaLayer.open) return feriaLayer
         if (universeOpening.active || (universeLayer.active && !universeLayer.parkedForVinyl))
             return universeLayer
@@ -799,7 +799,7 @@ Window {
         else if (startupPageLoader === historyStatsLayer) win.closeHistoryStatsPage()
         else if (startupPageLoader === syncCenterLayer) win.closeSyncCenterPage()
         else if (startupPageLoader === downloadsLayer) win.closeDownloadsPage()
-        else if (startupPageLoader === vaultLayer) win.closeVaultPage()
+        else if (startupPageLoader === vaultPageLoader) win.closeVaultPage()
         else if (startupPageLoader === universeLayer) win.closeUniverse()
         else if (startupPageLoader === bakeoffStripLayer) bakeoffStripLayer.active = false
         else if (collectionsPanel.showing) win.closeNamedCollectionsPage(false)
@@ -8153,57 +8153,104 @@ Window {
         }
     }
 
-    Loader {
+    Item {
         id: vaultLayer
         parent: dockScene
         objectName: "vaultLayer"
         anchors.fill: parent
         z: 56
-        active: false
+        // Route lifetime and page lifetime are different. Keep an incubated
+        // shell ready for the dock, with all shelf work parked while closed.
+        property bool active: false
+        readonly property int status: vaultPageLoader.status
+        readonly property var item: active ? vaultPageLoader.item : null
         property var returnContext: null
         readonly property bool open: active && !returnContext
         readonly property bool showingFolderScan: open && typeof VaultLibrary !== "undefined" && !!VaultLibrary.folderScan.root
-        visible: open && status === Loader.Ready && !win.immersiveSurfaceOpen
-        onActiveChanged: if (!active) returnContext = null
+        property string openingQuery: ""
+        visible: open && !win.immersiveSurfaceOpen
+        enabled: visible
+        onActiveChanged: {
+            if (!active) {
+                openingQuery = ""
+                returnContext = null
+                if (vaultPageLoader.item) vaultPageLoader.item.dismissTransientViews()
+            }
+        }
         onReturnContextChanged: {
             if ((!returnContext || returnContext.destination !== "vinyl")
                     && win.vinylWorld && win.vinylWorld.vaultMusicRoute)
                 win.vinylWorld.externalDetailReturnDepth = -1
         }
-        // VaultPage is a large, taskbar-only surface. Spread component creation across
-        // frames so opening the folder door does not synchronously block the world underneath.
-        // The open/close paths tolerate item being null until onLoaded (see vaultBack()).
-        asynchronous: true
-        source: "VaultLibraryPage.qml"
-        onLoaded: {
-            item.backdrop = wall
-            item.musicCatalogueSource = Qt.binding(function() {
-                return win.vinylEnabled && win.vinylProfileActive && typeof VinylCatalogueSource !== "undefined"
-                    ? VinylCatalogueSource : null
-            })
-            item.desktopDockInset = Qt.binding(function() {
-                return win.androidHost && !win.desktopPresentation ? win.browseBottomInset : taskbar.contentBottomInset
-            })
-            item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
-            item.backRequested.connect(win.closeVaultPage)
-            item.addFolderRequested.connect(function() {
-                if (phoneShell.nativeAndroid || (win.androidHost && !win.phonePreviewActive)) item.beginAndroidAddFolder()
-                else item.desktopChoosing = true
-            })
-            item.folderChosen.connect(path => { vaultState.lastAddedFolder = path })
-            if (item.openMediaRequested)                      // Slice 14: folder-view row / preview door → the shared LocalLaunch open path
-                item.openMediaRequested.connect(function(path) {
-                    win.pendingVaultMusic = null
-                    vaultMusicOpenTimeout.stop()
-                    win.openLocalMedia([path])
+        // A click during startup can beat incubation. Show the real Vault
+        // controls immediately and carry typed search into the resident page.
+        Loader {
+            anchors.fill: parent
+            active: vaultLayer.visible && vaultPageLoader.status !== Loader.Ready
+            sourceComponent: Item {
+                Rectangle { anchors.fill: parent; color: theme.vaultBackdrop }
+                ShaderEffectSource { anchors.fill: parent; sourceItem: wall }
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: theme.vaultVeilTop }
+                        GradientStop { position: 1; color: theme.vaultVeilBottom }
+                    }
+                }
+                MouseArea { anchors.fill: parent }
+                VaultLibraryBar {
+                    x: 16; y: 12; width: parent.width - 32
+                    backdrop: wall
+                    onQueryChanged: vaultLayer.openingQuery = query
+                    onBackRequested: win.closeVaultPage()
+                    onMinimizeRequested: win.minimizeShell()
+                    onFullscreenRequested: win.toggleFullscreenShell()
+                    onCloseRequested: win.requestApplicationQuit()
+                }
+            }
+        }
+        Loader {
+            id: vaultPageLoader
+            anchors.fill: parent
+            visible: status === Loader.Ready
+            asynchronous: true
+            source: "VaultLibraryPage.qml"
+            onLoaded: {
+                item.backdrop = wall
+                item.musicCatalogueSource = Qt.binding(function() {
+                    return win.vinylEnabled && win.vinylProfileActive && typeof VinylCatalogueSource !== "undefined"
+                        ? VinylCatalogueSource : null
                 })
-            item.viewWorldRequested.connect(win.openVaultIdentity)
-            item.connectServerRequested.connect(function() { win.openVaultServerConnections() })
-            item.minimizeRequested.connect(win.minimizeShell)
-            item.fullscreenRequested.connect(win.toggleFullscreenShell)
-            item.closeRequested.connect(function() { win.requestApplicationQuit() })
-            win.finishNamedCollectionVaultOpen()
-            shellLayerFocus.enter(item)
+                item.desktopDockInset = Qt.binding(function() {
+                    return win.androidHost && !win.desktopPresentation ? win.browseBottomInset : taskbar.contentBottomInset
+                })
+                item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
+                item.backRequested.connect(win.closeVaultPage)
+                item.addFolderRequested.connect(function() {
+                    if (phoneShell.nativeAndroid || (win.androidHost && !win.phonePreviewActive)) item.beginAndroidAddFolder()
+                    else item.desktopChoosing = true
+                })
+                item.folderChosen.connect(path => { vaultState.lastAddedFolder = path })
+                if (item.openMediaRequested)                      // Slice 14: folder-view row / preview door → the shared LocalLaunch open path
+                    item.openMediaRequested.connect(function(path) {
+                        win.pendingVaultMusic = null
+                        vaultMusicOpenTimeout.stop()
+                        win.openLocalMedia([path])
+                    })
+                item.viewWorldRequested.connect(win.openVaultIdentity)
+                item.connectServerRequested.connect(function() { win.openVaultServerConnections() })
+                item.minimizeRequested.connect(win.minimizeShell)
+                item.fullscreenRequested.connect(win.toggleFullscreenShell)
+                item.closeRequested.connect(function() { win.requestApplicationQuit() })
+                if (vaultLayer.open) {
+                    win.finishNamedCollectionVaultOpen()
+                    shellLayerFocus.enter(item)
+                    if (vaultLayer.openingQuery) {
+                        item.resumeSearch(vaultLayer.openingQuery)
+                        vaultLayer.openingQuery = ""
+                    }
+                }
+            }
         }
     }
 

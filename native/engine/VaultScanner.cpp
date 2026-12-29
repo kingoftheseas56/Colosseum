@@ -424,8 +424,10 @@ void VaultScanner::reportActivity(bool publishing)
         return;
     QVariantMap changes;
     QVariantMap title;
+    bool discoveryComplete;
     {
         const QMutexLocker lock(&m_activity->titleLock);
+        discoveryComplete = m_activity->titleDiscoveryComplete;
         changes.swap(m_activity->changedTitles);
         title.swap(m_activity->titleSample);
     }
@@ -441,7 +443,9 @@ void VaultScanner::reportActivity(bool publishing)
     const QString root = m_activityRoots.value(index);
     const int discovered = m_activity->discovered.load();
     const bool processing = phase != QLatin1String("discovering");
-    const int done = processing ? m_activity->processed.load() : discovered;
+    const int processed = m_activity->processed.load();
+    const int done = processing ? processed : discovered;
+    emit fileCounts(processed, discovered, discoveryComplete);
     emit scanActivity(root, done, processing ? discovered : 0, phase);
     QString folder;
     {
