@@ -60,6 +60,8 @@ void SceneSoundtrack::cancel()
         m_reply.clear();
     }
     m_group.clear();
+    m_linkedTitle.clear();
+    m_search.clear();
     m_resource.clear();
 }
 
@@ -73,6 +75,14 @@ void SceneSoundtrack::lookup(const QString &mediaId, const QVariantMap &metadata
         return;
     }
     m_resource = QStringLiteral("https://www.imdb.com/title/%1/").arg(id);
+    // Only a catalogue name can seed a user-initiated search. The player's
+    // display title may instead be a filename or a private stream URL.
+    const auto name = metadata.value("name").toString().simplified();
+    static const QRegularExpression unsafe(
+        R"([/\\<>]|[?&][^ ]+=|\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m3u8)$)",
+        QRegularExpression::CaseInsensitiveOption);
+    if (!name.isEmpty() && name.size() <= 160 && !unsafe.match(name).hasMatch())
+        m_search = name + QStringLiteral(" soundtrack");
     if (const auto *hit = m_cache.object(m_resource)) {
         complete(*hit, false);
         return;
@@ -84,22 +94,34 @@ void SceneSoundtrack::complete(QVariantMap album, bool cache)
 {
     if (cache)
         m_cache.insert(m_resource, new QVariantMap(album));
+    // Negative cache entries must never retain a caller's search text.
+    if (album.isEmpty() && !m_search.isEmpty())
+        album.insert("query", m_search);
     cancel();
     Q_EMIT finished(album);
+}
+
+void SceneSoundtrack::unavailable()
+{
+    // An exact IMDb relation can seed a search even if the follow-up
+    // request failed. Its title alone does not confirm a soundtrack.
+    if (!m_linkedTitle.isEmpty())
+        m_search = m_linkedTitle;
+    complete({}, false);
 }
 
 void SceneSoundtrack::request()
 {
     if (const int wait = delayMs()) {
         if (wait > 1100)
-            complete({}, false); // Backoff in effect. Leave the UI responsive.
+            unavailable(); // Backoff in effect. Leave the UI responsive.
         else
             m_timer.start(wait);
         return;
     }
     const QByteArray path = m_group.isEmpty()
         ? "url?resource=" + QUrl::toPercentEncoding(m_resource) + "&inc=release-group-rels"
-        : "release-group/" + m_group.toLatin1() + "?inc=artist-credits%2Baliases";
+        : "release-group/" + m_group.toLatin1() + "?inc=artist-credits";
     QNetworkRequest req(QUrl::fromEncoded("https://musicbrainz.org/ws/2/" + path + "&fmt=json"));
     req.setRawHeader("Accept", "application/json");
     req.setRawHeader("User-Agent", "Colosseum/1.9 (https://github.com/kingoftheseas56/Colosseum)");
@@ -123,7 +145,12 @@ void SceneSoundtrack::request()
         }
         if (status != 200 || reply->error() != QNetworkReply::NoError
             || reply->bytesAvailable() > maxBytes || !reply->rawHeader("Content-Type").contains("json")) {
-            complete({}, status == 404);
+            qDebug() << "Scene MusicBrainz" << (m_group.isEmpty() ? "links" : "album")
+                     << "HTTP" << status << "network error" << int(reply->error());
+            if (status == 404)
+                complete({}, true);
+            else
+                unavailable();
             return;
         }
         receive(QJsonDocument::fromJson(reply->readAll()).object());
@@ -152,6 +179,9 @@ void SceneSoundtrack::receive(const QJsonObject &payload)
                 return;
             }
             m_group = id;
+            m_linkedTitle = rel.value("release_group").toObject().value("title").toString().simplified();
+            if (m_linkedTitle.size() > 240)
+                m_linkedTitle.clear();
         }
         if (m_group.isEmpty())
             complete({}, true);

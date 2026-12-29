@@ -56,7 +56,7 @@ function session({ paused = false, visible = true, direct = false } = {}) {
     streamRouteRestorePending: false, streamRouteRestoreLoadPending: false,
     streamRouteRestoreSubtitle: null,
     directStreamUrl: () => '', currentStreamCandidate: () => ({}),
-    isStreamDead: () => false, closeMenus: noop, wakeChrome: noop,
+    deadStreamKeys: {}, closeMenus: noop, wakeChrome: noop,
     forceActiveFocus: noop, updateMediaSubtitle: noop, refreshSmartPlayQuality: noop,
     maybeAutoSelectTracks: noop, maybeAutoSub: noop, syncPowerInhibit: noop,
     detectStubStream: noop, loadSkipSegments: noop, recordProgress: noop,
@@ -83,10 +83,10 @@ function session({ paused = false, visible = true, direct = false } = {}) {
   });
   for (const name of [
     'retryCurrentStream', 'playStreamAt', 'resetRecoveryWatch', 'recoveryExcluded',
-    'tickRecoveryWatch', 'tickWakeReconnect', 'handlePlaybackFailure', 'handleStreamWatchdog',
+    'suspendRecoverySample', 'tickRecoveryWatch', 'tickWakeReconnect', 'handlePlaybackFailure', 'handleStreamWatchdog',
     'shouldSkipResumePrompt', 'prepareResumeChoice', 'armPlaybackAfterResumeChoice',
     'startOverFromResumeChoice', 'playUrl', 'resetRecoveryResume', 'prepareRecoveryResume',
-    'seekTo',
+    'seekTo', 'markStreamDead', 'isStreamDead', 'streamCandidateKey', 'pickAnotherStream', 'nextPlayableStreamIndex',
     'clearActiveDirectHeaders', 'reloadActiveDirectSource',
     'recoveryPauseIntent', 'clearStreamRouteRestore',
   ]) {
@@ -257,4 +257,113 @@ test('visible video recovery remains active and ordinary mid-play buffering keep
   s.root.tickRecoveryWatch();
   assert.deepEqual(failures, []);
   assert.equal(s.mpv.position, 120);
+});
+
+function watch(s, seconds) {
+  for (let i = 0; i < seconds; i++) {
+    s.advanceTime(1000);
+    s.root.tickRecoveryWatch();
+  }
+}
+
+function playing() {
+  const s = session();
+  Object.assign(s.mpv, { decodedWidth: 1920, decodedHeight: 1080 });
+  s.root.tickRecoveryWatch();
+  return s;
+}
+
+test('mid-play freeze retries once per candidate, carries episode progress and stops after exhaustion', () => {
+  const s = playing();
+  const queue = [{ id: 'fixture:1:1' }, { id: 'fixture:1:2' }];
+  Object.assign(s.root, { playbackQueue: queue, playbackQueueIndex: 0 });
+  s.root.streamCandidates.push({ infoHash: 'alternate', fileIdx: 1 });
+  for (const [index, retries] of [[0, 1], [1, 0], [1, 1]]) {
+    watch(s, 36);
+    assert.equal(s.root.starting, false);
+    watch(s, 1);
+    assert.equal(s.root.starting, true);
+    assert.equal(s.root.currentStreamIndex, index);
+    assert.equal(s.root.streamRetryCount, retries);
+    s.reload();
+    assert.equal(s.mpv.position, 120);
+    assert.equal(s.root.playbackQueue, queue);
+    assert.equal(s.root.playbackQueueIndex, 0);
+    assert.equal(s.root.mediaId, 'fixture:1:1');
+    s.root.starting = false;
+    s.root.tickRecoveryWatch();
+  }
+  watch(s, 37);
+  assert.equal(s.root.errored, true);
+  assert.equal(s.root.isStreamDead(0), true);
+  assert.equal(s.root.isStreamDead(1), true);
+  watch(s, 90);
+  assert.equal(s.calls.filter(c => c === 'stream-play').length, 3);
+});
+
+test('pause, seek, cache wait and ownership changes invalidate accumulated freeze time', () => {
+  for (const [owner, key, value] of [
+    ['mpv', 'pause', true], ['mpv', 'coreSeeking', true], ['root', 'seeking', true],
+    ['root', 'seekTargetSec', 0], ['root', 'abLoopSeeking', true],
+    ['mpv', 'cacheBufferingState', 0], ['mpv', 'cacheBufferingState', 99],
+    ['root', 'resumeChoiceOpen', true], ['root', 'audioHandoffPaused', true],
+    ['root', 'streamRouteRestorePending', true], ['root', 'watchPartyRoomActive', true],
+    ['root', 'visible', false], ['root', 'mediaLocalPath', 'fixture.mkv'],
+    ['root', 'mediaId', 'iptv:fixture'],
+  ]) {
+    const s = playing();
+    watch(s, 35);
+    const old = s[owner][key];
+    s[owner][key] = value;
+    watch(s, 90);
+    s[owner][key] = old;
+    watch(s, 36);
+    assert.equal(s.root.streamRetryCount, 0, key);
+    watch(s, 2);
+    assert.equal(s.root.streamRetryCount, 1, key);
+  }
+});
+
+test('mid-play recovery needs a finite VOD candidate away from EOF', () => {
+  for (const duration of [0, Infinity, 123, NaN]) {
+    const s = playing();
+    s.mpv.duration = duration;
+    watch(s, 90);
+    assert.deepEqual(s.calls, []);
+  }
+  const s = playing();
+  s.root.currentStreamIndex = -1;
+  watch(s, 90);
+  assert.deepEqual(s.calls, []);
+});
+
+test('slow progress, backward movement and wake gaps restart the freeze grace period', () => {
+  const s = playing();
+  for (let i = 0; i < 80; i++) {
+    s.mpv.position += 0.1;
+    watch(s, 1);
+  }
+  watch(s, 31);
+  s.mpv.position = 60;
+  watch(s, 35);
+  s.advanceTime(60000);
+  watch(s, 36);
+  assert.deepEqual(s.calls, []);
+  watch(s, 2);
+  assert.equal(s.root.pendingSeekSec, 60);
+});
+
+test('early freeze retains its shorter grace, while a cache wait cannot age no-video recovery', () => {
+  const s = playing();
+  s.mpv.position = 3;
+  watch(s, 19);
+  assert.deepEqual(s.calls, []);
+  watch(s, 1);
+  assert.equal(s.root.streamRetryCount, 1);
+  const b = session();
+  b.mpv.cacheBufferingState = 45;
+  watch(b, 90);
+  b.mpv.cacheBufferingState = 100;
+  watch(b, 20);
+  assert.deepEqual(b.calls, []);
 });

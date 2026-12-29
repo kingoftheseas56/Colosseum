@@ -6,6 +6,8 @@
 
 namespace {
 struct Fake {
+    QVariantMap endpoints{{"wasapi/receiver", "Receiver"}, {"wasapi/headset", "Headset"}};
+    QVariantMap devices() const { return endpoints; }
     MpvOutput::Options values{
         {"current-gpu-context", "d3d11"}, {"vid", "1"}, {"video-params/gamma", "pq"}, {"current-vo", "gpu-next"},
         {"target-colorspace-hint", "no"}, {"target-colorspace-hint-mode", "source"},
@@ -36,6 +38,50 @@ class tst_mpvoutput final : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void namedRoutes()
+    {
+        Fake io;
+        io.values["audio-device"] = "auto";
+        MpvOutput::Policy policy;
+        policy.configure({"default", "wasapi/missing", {"ac3"}});
+        QVERIFY(!policy.sync(io, true)["deviceSelected"].toBool());
+        QCOMPARE(io.writes, 0);
+        io.values["audio-spdif"] = "dts";
+        policy.configure(receiver);
+        QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "unmanaged-spdif");
+        QCOMPARE(io.read("audio-device"), "auto");
+        QCOMPARE(io.writes, 0);
+        io.values["audio-spdif"] = "";
+        policy.configure(receiver);
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        QCOMPARE(io.read("audio-device"), receiver.device);
+        policy.configure({"default", "wasapi/headset", {}});
+        QVERIFY(policy.sync(io, true)["deviceSelected"].toBool());
+        QCOMPARE(io.read("audio-spdif"), "");
+        QCOMPARE(io.read("audio-device"), "wasapi/headset");
+        policy.configure(receiver);
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        io.endpoints.remove(receiver.device);
+        policy.deviceChanged = true;
+        policy.refreshDevices();
+        QVERIFY(!policy.sync(io, true)["deviceSelected"].toBool());
+        QCOMPARE(io.read("audio-spdif"), "");
+        QCOMPARE(io.read("audio-device"), "auto");
+        io.endpoints.insert(receiver.device, "Receiver");
+        policy.refreshDevices();
+        QVERIFY(!policy.sync(io, true)["audioAccepted"].toBool());
+        policy.configure(receiver);
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        policy.configure({"default", {}, {}});
+        policy.sync(io, true);
+        QCOMPARE(io.read("audio-device"), "auto");
+        QCOMPARE(io.read("audio-spdif"), "");
+        io.reject = "audio-device";
+        policy.configure(receiver);
+        QVERIFY(!policy.sync(io, true)["audioAccepted"].toBool());
+        QCOMPARE(io.read("audio-device"), "auto");
+    }
+
     void reversibleTargets()
     {
         Fake io;
@@ -199,6 +245,7 @@ private Q_SLOTS:
         // Substitute only the eligibility inputs. All writes, track changes,
         // decoded/encoded format observations and playback use libmpv.
         struct TestSink : MpvOutput::Core {
+            QVariantMap devices() const { return {{receiver.device, "Test sink"}}; }
             QString read(const char *key) const
             {
                 if (qstrcmp(key, "audio-device") == 0)
@@ -259,7 +306,15 @@ private Q_SLOTS:
         QCOMPARE(value("audioDecision"), "device-unconfirmed");
         item->refreshAudioOutput();
         item->setAudioNormalization("light");
+        auto filterName = [&] {
+            return item->getProperty("af").toList().value(0).toMap().value("name").toString();
+        };
+        item->setAudioNormalization("dialogue");
+        QTRY_COMPARE(filterName(), "equalizer");
+        item->setAudioNormalization("night");
+        QTRY_COMPARE(filterName(), "acompressor");
         item->setAudioNormalization("off");
+        QTRY_VERIFY(item->getProperty("af").toList().isEmpty());
         QVERIFY(item->configureOutput("default", {}, {}));
         QTRY_COMPARE(value("videoRequested"), "default");
     }

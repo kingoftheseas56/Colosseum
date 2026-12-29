@@ -207,7 +207,7 @@ public:
     Q_INVOKABLE void addSubtitle(const QString &url, const QString &title = QString(),
                                  const QString &lang = QString(), bool select = true);
     Q_INVOKABLE void setSubOption(const QString &key, const QVariant &value);
-    Q_INVOKABLE void setAudioNormalization(const QString &mode);   // "off" | "light" | "full"
+    Q_INVOKABLE void setAudioNormalization(const QString &mode);   // off, light, full, dialogue, night
     Q_INVOKABLE QVariant mpvProperty(const QString &name);
     // Ask for every stats-card property in one async batch. The GUI thread never waits on the
     // mpv core: each read is dispatched via getPropertyAsync and the single aggregated map comes

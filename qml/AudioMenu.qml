@@ -11,6 +11,10 @@ Item {
     height: faceChip.height
 
     property bool panelOpen: false
+    property var outputPlayer: null
+    property var outputSettings: null
+    readonly property bool hasOutput: !!outputSettings && !!outputPlayer && typeof outputPlayer.configureOutput === "function"
+    property bool showOutput: false
     property bool compactPanel: false
     property var tracks: []
     property alias delegateModel: menu.tracks
@@ -29,6 +33,7 @@ Item {
     // to the in-menu parent when no overlay is wired.
     property Item overlayParent: null
     property real popupTop: 0  // Desktop top HUD. Zero keeps the original bottom launcher.
+    readonly property Item popup: audioPopover
 
     signal toggleRequested(bool wasOpen)
     signal trackPicked(string trackId)
@@ -55,7 +60,9 @@ Item {
         menu.panelOpen = false
     }
     onPanelOpenChanged: {
+        menu.showOutput = false
         if (panelOpen) {
+            if (menu.hasOutput) output.ensureStarted()
             var w = menu.Window.window; menu.focusReturnItem = w ? w.activeFocusItem : null
             Qt.callLater(function() {
                 if (menu.tvPlayer && !menu.panelOpen) return
@@ -140,13 +147,13 @@ Item {
         PlayerIcon {
             anchors.fill: parent
             kind: menu.icon || "audio"
-            ink: menu.popupTop > 0 ? theme.ink : menu.panelOpen ? theme.gold : (menu.compactPanel || menu.many ? theme.ink : Qt.rgba(1, 1, 1, 0.35))
+            ink: menu.popupTop > 0 ? theme.ink : menu.panelOpen ? theme.gold : (menu.compactPanel || menu.many || menu.hasOutput ? theme.ink : Qt.rgba(1, 1, 1, 0.35))
             accessibleName: menu.title
         }
         MouseArea {
             id: launchMouse
             anchors.fill: parent
-            enabled: menu.compactPanel || menu.many
+            enabled: menu.compactPanel || menu.many || menu.hasOutput
             hoverEnabled: true
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: menu.toggleRequested(menu.panelOpen)
@@ -154,7 +161,7 @@ Item {
         KeyboardAction {
             anchors.fill: parent
             pointerEnabled: false
-            focusEnabled: menu.compactPanel || menu.many
+            focusEnabled: menu.compactPanel || menu.many || menu.hasOutput
             accessibleName: menu.title.length ? menu.title : "Audio tracks"
             onTriggered: menu.toggleRequested(menu.panelOpen)
         }
@@ -180,17 +187,16 @@ Item {
         visible: menu.panelOpen
         z: menu.overlayParent ? 40 : 30
         width: menu.compactPanel && menu.overlayParent ? Math.min(360, Math.max(1, menu.overlayParent.width - 20)) : 360
-        height: Math.min(menu.popupTop > 0 ? parent.height - menu.popupTop - 12
+        height: Math.min(menu.popupTop > 0 ? menu.panelHeight
                          : menu.compactPanel && menu.overlayParent ? Math.max(1, menu.overlayParent.height - 20) : 360,
-                         94 + Math.max(1, (menu.tracks || []).length) * 54 + 44)
+                         menu.showOutput ? output.implicitHeight : 94 + Math.max(1, (menu.tracks || []).length) * 54 + 44)
         onWidthChanged: menu.repositionPanel()
         onHeightChanged: menu.repositionPanel()
         onVisibleChanged: menu.repositionPanel()
         radius: 14
-        // Native chrome (spec 2026-07-08): house popover surface.
-        color: Qt.rgba(0.04, 0.05, 0.07, 0.94)
+        color: menu.popupTop > 0 ? "#97081019" : Qt.rgba(0.04, 0.05, 0.07, 0.94)
         border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.14)
+        border.color: menu.popupTop > 0 ? "#12ffffff" : Qt.rgba(1, 1, 1, 0.14)
         clip: true
         focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
         KeyboardSpatialNavigator { id: audioSpatial; root: menu.tvPlayer ? parent : null }
@@ -221,7 +227,7 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Audio"
+                text: menu.showOutput ? qsTr("Output") : qsTr("Audio")
                 color: theme.ink
                 font.family: theme.hud
                 font.pixelSize: 14
@@ -229,13 +235,36 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: menu.popupTop === 0 || menu.many
+                visible: !menu.showOutput && (menu.popupTop === 0 || menu.many)
                 text: (menu.tracks || []).length
                 color: theme.inkDimmer
                 font.family: theme.hud; font.features: ({ "tnum": 1 })
                 font.pixelSize: 12
             }
             Item { width: 1; height: 1; LayoutMirroring.enabled: false }
+        }
+
+        KeyboardAction {
+            objectName: "playerOutputToggle"
+            anchors.right: parent.right
+            anchors.rightMargin: 52
+            y: 5
+            width: Math.min(120, parent.width * 0.42)
+            height: 40
+            visible: menu.hasOutput
+            accessibleName: menu.showOutput ? qsTr("Audio tracks") : qsTr("Audio & video")
+            onTriggered: {
+                menu.showOutput = !menu.showOutput
+                output.page = ""
+            }
+            Text {
+                anchors.centerIn: parent
+                text: parent.accessibleName
+                color: parent.interactionActive ? theme.ink : theme.gold
+                font.family: theme.hud
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
         }
 
         CloseButton {
@@ -254,9 +283,19 @@ Item {
             color: Qt.rgba(1, 1, 1, 0.08)
         }
 
+        PlayerOutputPanel {
+            id: output
+            visible: menu.showOutput
+            anchors.fill: parent
+            anchors.topMargin: 52
+            anchors.margins: 8
+            player: menu.hasOutput ? menu.outputPlayer : null
+            settings: menu.outputSettings
+        }
+
         ListView {
             id: audioList
-            visible: menu.many
+            visible: menu.many && !menu.showOutput
             x: 8
             y: 58
             width: parent.width - 16
@@ -363,7 +402,7 @@ Item {
         }
 
         Text {
-            visible: !menu.many
+            visible: !menu.many && !menu.showOutput
             x: 24
             y: 86
             width: parent.width - 48
@@ -376,6 +415,7 @@ Item {
         }
 
         DelayRow {
+            visible: !menu.showOutput
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom

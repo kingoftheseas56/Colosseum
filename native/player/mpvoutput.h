@@ -23,6 +23,35 @@ struct Core {
     {
         return mpv_set_property_string(handle, key, value.toUtf8().constData()) >= 0;
     }
+
+    QVariantMap devices() const
+    {
+        QVariantMap names;
+        mpv_node list{};
+        if (mpv_get_property(handle, "audio-device-list", MPV_FORMAT_NODE, &list) < 0)
+            return names;
+        if (list.format == MPV_FORMAT_NODE_ARRAY) {
+            for (int i = 0; i < list.u.list->num; ++i) {
+                const auto &entry = list.u.list->values[i];
+                if (entry.format != MPV_FORMAT_NODE_MAP)
+                    continue;
+                QString id, label;
+                const auto *fields = entry.u.list;
+                for (int j = 0; j < fields->num; ++j) {
+                    if (fields->values[j].format != MPV_FORMAT_STRING)
+                        continue;
+                    if (qstrcmp(fields->keys[j], "name") == 0)
+                        id = QString::fromUtf8(fields->values[j].u.string);
+                    if (qstrcmp(fields->keys[j], "description") == 0)
+                        label = QString::fromUtf8(fields->values[j].u.string);
+                }
+                if (id.indexOf('/') > 0 && !id.endsWith('/') && !id.endsWith("/default") && !id.endsWith("/auto"))
+                    names.insert(id, label.isEmpty() ? id : label);
+            }
+        }
+        mpv_free_node_contents(&list);
+        return names;
+    }
 };
 
 struct Request {
@@ -103,16 +132,23 @@ inline bool hdr(const QString &gamma)
 class Policy {
     Request request;
     Overrides video;
+    Overrides route;
+    QVariantMap devices;
+    bool refresh = true;
+    bool routePending = true;
+    QString routeFailure;
     bool ownsAudio = false;
     QString audioFailure;
     QString lastTrack;
 
 public:
     bool deviceChanged = false;
+    void refreshDevices() { refresh = true; }
     bool managesAudio() const { return ownsAudio; }
 
     void configure(const Request &next)
     {
+        routePending = true;
         request = next;
         deviceChanged = false;
         audioFailure.clear();
@@ -162,7 +198,34 @@ public:
         result["sourceGamma"] = source;
         // VO readback is distinct from source metadata and physical panel state.
         result["targetGamma"] = source.isEmpty() ? QString() : io.read("video-target-params/gamma");
-        const auto reason = audio(io, loaded);
+        // Enumeration may query hardware. Only repeat it on a device-list event.
+        if (refresh) {
+            devices = io.devices();
+            refresh = false;
+            routePending = true;
+        }
+        result["devices"] = devices;
+        const bool named = devices.contains(request.device);
+        if (routePending) {
+            // Never transfer an encoded stream to another endpoint.
+            if (ownsAudio && (!named || io.read("audio-device") != request.device))
+                audio(io, loaded, false);
+            const auto spdif = io.read("audio-spdif");
+            if (!ownsAudio && !spdif.isNull() && spdif.isEmpty()) {
+                Options desired;
+                if (named)
+                    desired.insert("audio-device", request.device);
+                routeFailure = route.update(io, desired);
+                routePending = false;
+            }
+        }
+        const auto device = io.read("audio-device");
+        const bool selected = named && routeFailure.isEmpty() && device == request.device;
+        result["deviceSelected"] = selected;
+        const auto reason = audio(io, loaded, selected);
+        result["receiverAvailable"] = selected && reason != "unmanaged-spdif"
+            && supported(io.read("current-ao"), device);
+        result["deviceChanged"] = deviceChanged;
         result["audioDecision"] = reason;
         result["audioAccepted"] = reason == "allow-listed";
         result["ao"] = loaded ? io.read("current-ao") : QString();
@@ -179,7 +242,7 @@ public:
 
 private:
     template<class IO>
-    QString audio(IO &io, bool loaded)
+    QString audio(IO &io, bool loaded, bool selected)
     {
         if (!ownsAudio && request.codecs.isEmpty())
             return "default";
@@ -189,7 +252,7 @@ private:
             audioFailure.clear();
         }
         const auto device = io.read("audio-device");
-        if (device != request.device)
+        if (!selected || device != request.device)
             deviceChanged = true;
         const auto current = io.read("audio-spdif");
         if (current.isNull() || (!ownsAudio && !current.isEmpty()))

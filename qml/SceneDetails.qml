@@ -699,7 +699,7 @@ FocusScope {
                 height: panel.album.title ? 50 : 34
                 visible: panel.vinylAvailable && String(coordinator.catalogueId).startsWith("tt")
                 enabled: !panel.album.loading
-                accessibleName: panel.album.title ? qsTr("Find soundtrack in Vinyl") : qsTr("Find soundtrack")
+                accessibleName: panel.album.query ? qsTr("Find soundtrack in Vinyl") : qsTr("Find soundtrack")
                 onActivated: {
                     if (panel.album.query) panel.openVinyl({query: panel.album.query})
                     else coordinator.discoverAlbum()
@@ -718,7 +718,7 @@ FocusScope {
                     Copy {
                         width: parent.width
                         color: panel.album.title ? theme.ink : theme.inkDim
-                        text: panel.album.title || qsTr("Soundtrack")
+                        text: panel.album.title || (panel.album.query ? qsTr("Find soundtrack in Vinyl") : qsTr("Soundtrack"))
                         font.weight: Font.DemiBold
                     }
                     Copy {
@@ -733,7 +733,7 @@ FocusScope {
                     width: 34; height: 34
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
-                    kind: panel.album.title ? "chevronRight" : "search"
+                    kind: panel.album.query ? "chevronRight" : "search"
                     ink: theme.inkDim
                 }
             }

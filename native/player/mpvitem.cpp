@@ -561,6 +561,7 @@ void MpvItem::handlePlaybackEvent(const mpv_event &event)
         if (state.haveDeviceList)
             state.output->deviceChanged = true;
         state.haveDeviceList = true;
+        state.output->refreshDevices();
     }
     if (state.output && (event.event_id == MPV_EVENT_PROPERTY_CHANGE
                          || event.event_id == MPV_EVENT_AUDIO_RECONFIG
@@ -1153,11 +1154,13 @@ bool MpvItem::configureOutput(const QString &video, const QString &device, const
         if (!state->target)
             return;
         if (!state->output) {
+            auto *events = static_cast<PlaybackEvents *>(state->eventSource);
+            if (!events)
+                return;
             state->output = std::make_shared<MpvOutput::Policy>();
-            static_cast<PlaybackEvents *>(state->eventSource)->watchOutput();
+            events->watchOutput();
+            events->watchDevices();
         }
-        if (!codecs.isEmpty() && !device.isEmpty() && device != "auto")
-            static_cast<PlaybackEvents *>(state->eventSource)->watchDevices();
         state->output->configure({video, device, codecs});
         state->target->syncOutput();
     }, Qt::QueuedConnection);
@@ -1361,6 +1364,11 @@ void MpvItem::setAudioNormalization(const QString &mode)
     } else if (mode == QStringLiteral("light")) {
         // Louder-than-default so quiet dialogue lifts: max gain 15x + light compression.
         af = QStringLiteral("dynaudnorm=m=15:s=9");
+    } else if (mode == QStringLiteral("dialogue")) {
+        // A modest presence boost preserves the original channel layout.
+        af = QStringLiteral("equalizer=f=2200:t=q:w=0.8:g=3");
+    } else if (mode == QStringLiteral("night")) {
+        af = QStringLiteral("acompressor=threshold=0.125:ratio=4:attack=10:release=250:makeup=1.5");
     }
     // "off" / anything else -> empty -> no audio filter.
     setProperty(QStringLiteral("af"), af);

@@ -11,11 +11,13 @@
 #include <QJsonObject>
 #include <QPromise>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QUrl>
 #include <QXmlStreamReader>
 #include <algorithm>
+#include <mutex>
 
 namespace {
 
@@ -264,7 +266,52 @@ struct Sheet {
     QVariantList title;
     QVariantList segments;
     QVariantList localCast;
+    QString musicPath;
+    QJsonArray observations;
 };
+
+// A reused stream URL and duration cannot prove the same cut. Only local
+// files participate. All file access runs on a worker.
+QString musicPath(const QString &cache, const QString &id, const QString &source,
+                  qint64 duration, int audioTrack)
+{
+    const QUrl url(source);
+    if (cache.isEmpty() || duration <= 0 || duration > maxDurationMs || audioTrack < 1
+        || !url.isLocalFile() || !url.authority().isEmpty() || url.hasQuery() || url.hasFragment())
+        return {};
+    const QFileInfo video(url.toLocalFile());
+    if (!video.isAbsolute() || video.filePath().startsWith("//") || !video.isFile() || video.isSymLink())
+        return {};
+    const auto sample = sampleHash(video.filePath());
+    if (sample.isEmpty())
+        return {};
+    const QJsonArray key{id, source, duration, audioTrack, video.size(),
+                         video.lastModified().toMSecsSinceEpoch(), sample};
+    const auto digest = sha256(QJsonDocument(key).toJson(QJsonDocument::Compact));
+    return QDir(cache).filePath("scene-music-v1/" + digest + ".json");
+}
+
+constexpr int maxObservations = 128;
+std::mutex musicMutex;
+QJsonArray readMusic(const QString &path)
+{
+    QFile file(path);
+    if (QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > maxSheetBytes)
+        return {};
+    const auto rows = QJsonDocument::fromJson(file.read(maxSheetBytes)).array();
+    return rows.size() <= maxObservations ? rows : QJsonArray{};
+}
+
+void addObservation(QJsonArray &rows, const QJsonObject &entry)
+{
+    for (auto i = rows.size(); i > 0; --i) {
+        if (rows.at(i - 1).toObject().value("at") == entry.value("at"))
+            rows.removeAt(i - 1);
+    }
+    if (rows.size() >= maxObservations)
+        rows.removeFirst();
+    rows.append(entry);
+}
 
 Sheet loadCues(const QString &id, const QString &source, qint64 duration)
 {
@@ -455,6 +502,8 @@ void SceneFacts::cancel()
     m_cues.clear();
     m_segments.clear();
     m_localCast.clear();
+    m_musicPath.clear();
+    m_observations = {};
     m_error.clear();
     if (m_loading) {
         m_loading->cancel();
@@ -464,7 +513,7 @@ void SceneFacts::cancel()
 }
 
 void SceneFacts::begin(quint64 generation, const QString &mediaId, const QString &mediaSource,
-                       const QVariantMap &metadata)
+                       const QVariantMap &metadata, const QString &profileCache, int audioTrack)
 {
     cancel();
     m_generation = generation;
@@ -487,6 +536,8 @@ void SceneFacts::begin(quint64 generation, const QString &mediaId, const QString
         const auto sheet = watcher->result();
         m_cues = sheet.cues;
         m_localCast = sheet.localCast;
+        m_musicPath = sheet.musicPath;
+        m_observations = sheet.observations;
         for (const auto &entry : sheet.title) {
             const auto text = entry.toMap().value("text");
             if (std::none_of(m_title.cbegin(), m_title.cend(), [&](const QVariant &existing) {
@@ -510,11 +561,43 @@ void SceneFacts::begin(quint64 generation, const QString &mediaId, const QString
     work.start();
     watcher->setFuture(work.future());
     QThreadPool::globalInstance()->start(
-        [work = std::move(work), mediaId, mediaSource, duration]() mutable {
-            if (!work.isCanceled())
-                work.addResult(loadSheet(mediaId, mediaSource, duration));
+        [work = std::move(work), mediaId, mediaSource, duration, profileCache, audioTrack]() mutable {
+            if (!work.isCanceled()) {
+                auto sheet = loadSheet(mediaId, mediaSource, duration);
+                sheet.musicPath = musicPath(profileCache, mediaId, mediaSource, duration, audioTrack);
+                if (!sheet.musicPath.isEmpty()) {
+                    std::lock_guard lock(musicMutex);
+                    sheet.observations = readMusic(sheet.musicPath);
+                }
+                work.addResult(sheet);
+            }
             work.finish();
         });
+}
+
+void SceneFacts::rememberMusic(quint64 generation, qint64 positionMs, const QVariantMap &track)
+{
+    if (!m_active || generation != m_generation || m_musicPath.isEmpty() || positionMs < 0
+        || track.value("source") != "local" || track.value("vinylId").toString().isEmpty()
+        || !(track.value("score").toDouble() >= 0.90))
+        return;
+    const auto title = plain(track.value("title"));
+    const auto artist = plain(track.value("artist"));
+    if (title.isEmpty() || artist.isEmpty())
+        return;
+    const QJsonObject entry{{"at", positionMs}, {"title", title}, {"artist", artist}};
+    addObservation(m_observations, entry);
+    QThreadPool::globalInstance()->start([path = m_musicPath, entry] {
+        std::lock_guard lock(musicMutex);
+        if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+            return;
+        auto rows = readMusic(path);
+        addObservation(rows, entry);
+        QSaveFile file(path);
+        const auto bytes = QJsonDocument(rows).toJson(QJsonDocument::Compact);
+        if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size())
+            file.commit();
+    });
 }
 
 void SceneFacts::update(quint64 generation, qint64 positionMs)
@@ -536,6 +619,23 @@ void SceneFacts::update(quint64 generation, qint64 positionMs)
             payload.insert("track", cue.value("track"));
     }
 
+    // Keep a small tolerance around a sample, never infer a full song interval.
+    // Explicit edition cues take precedence. Cached text cannot navigate by ID.
+    if (!payload.contains("track") && positionMs >= 0 && positionMs <= maxDurationMs) {
+        qint64 nearest = 2000;
+        for (const auto &row : std::as_const(m_observations)) {
+            const auto obj = row.toObject();
+            const auto at = obj.value("at").toInteger(-1);
+            if (at < 0 || at > maxDurationMs || qAbs(positionMs - at) >= nearest)
+                continue;
+            const auto title = plain(obj.value("title").toString());
+            const auto artist = plain(obj.value("artist").toString());
+            if (!title.isEmpty() && !artist.isEmpty()) {
+                nearest = qAbs(positionMs - at);
+                payload.insert("track", QVariantMap{{"title", title}, {"artist", artist}, {"source", "Vinyl"}});
+            }
+        }
+    }
     const bool timed = !facts.isEmpty() || !payload.isEmpty();
     facts.append(m_title);
     QString status = "ready";

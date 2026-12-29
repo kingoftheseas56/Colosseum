@@ -25,6 +25,21 @@ scan a public music catalogue. A confirmed library match opens the song
 in Vinyl without autoplay. Cue metadata and file names open a search when
 you select **Find in Vinyl**.
 
+**Soundtrack** looks up the catalogue IMDb ID in MusicBrainz. A named album
+requires a unique IMDb link and a confirmed soundtrack album with an artist
+credit. If the second lookup fails, the linked release title can still seed
+a Vinyl search. Otherwise Theatre can use the catalogue name followed by
+“soundtrack”. Select **Find soundtrack in Vinyl** to run the search. Neither
+an album nor a search result identifies music at the playback position.
+
+For a recognised local video, a strong Vinyl library match (score at least
+0.90) can reappear within two seconds of the sampled position. The profile
+cache keeps up to 128 observations per edition and internal audio track.
+Each observation contains only the time, song title and artist. The cache key
+hashes the media ID, source, duration, audio track, file size, modification time
+and sample digest described below. Streams and manually chosen music files
+do not create observations. An explicit timed cue takes priority on replay.
+
 ## Local recognition setup
 
 For the optional portrait matcher, configure CMake with
@@ -96,6 +111,12 @@ The reader ignores remote portrait links. A cue becomes visible at `startMs`
 or a later `revealMs` and disappears at `endMs`. The same rule applies after
 seeking. Marking a cue `"spoiler": true` hides it entirely. Keep sheets within
 512 KiB, 1024 cues and 24 hours. Known durations must match within 500 ms.
+
+Use a timed cue with attributed text for a specific scene’s filming location
+or production trivia. For title-wide notes, add a top-level `titleFacts` array
+of objects with `text`, `source`, optional `sourceUrl` and an explicit
+`"spoiler": false`. Omit timing fields from these entries. Theatre keeps them
+separate from scene matches.
 
 For HTTP(S) streams, place the file in the application's data directory under
 `scene-cues/<id digest>.json`. The filename digest is lowercase hexadecimal

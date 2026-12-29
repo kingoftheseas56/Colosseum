@@ -88,7 +88,7 @@ private:
     SceneSoundtrack m_soundtrack;
     SceneIdentity::Title m_title;
     QVariantMap m_album, m_person;
-    QString m_mediaId, m_source, m_provider;
+    QString m_mediaId, m_source, m_provider, m_profileCache;
     QUrl m_providerUrl;
     QVariantMap m_metadata, m_knowledge, m_visual, m_music;
     QVariantList m_gallery, m_references;

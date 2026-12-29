@@ -158,6 +158,7 @@ Item {
         // cheap dynaudnorm, "full" = EBU R128 loudnorm. Default off after loudnorm was
         // proven the primary stutter cause on weak hardware.
         property string loudnessMode: "off"
+        property string outputPreferencesJson: "{}"
     }
 
     // --- skip segments (Feature 4): chapter- and AniSkip-derived intro/recap/credits ranges ---
@@ -189,13 +190,13 @@ Item {
     function loudnessLabel() {
         return root.loudnessMode === "full" ? "Full (EBU R128)"
              : root.loudnessMode === "light" ? "Light"
+             : root.loudnessMode === "dialogue" ? "Dialogue"
+             : root.loudnessMode === "night" ? "Night"
              : "Smooth"
     }
     function cycleLoudness() {
-        // Smooth -> Light -> Full -> Smooth. Persists (player.ini) and applies live.
-        playerSettings.loudnessMode = root.loudnessMode === "off" ? "light"
-                                    : root.loudnessMode === "light" ? "full"
-                                    : "off"
+        const modes = ["off", "light", "full", "dialogue", "night"]
+        playerSettings.loudnessMode = modes[(modes.indexOf(root.loudnessMode) + 1) % modes.length]
     }
     property string dismissedSkipKey: ""
     property string autoSkippedKey: ""
@@ -398,10 +399,11 @@ Item {
     property real noVideoGraceSeconds: 20         // let mpv report video dimensions before "no video"
     property real wakeReconnectGapSeconds: 30     // tick gap that means the machine slept/stalled
     property int wakeReconnectTickMs: 2000        // light poll while a stream is open
-    property real positionStartedFloorSec: 5      // only auto-recover freezes near startup
+    property real positionStartedFloorSec: 5      // shorter grace during early playback
     property real positionAdvanceEpsilonSec: 0.3  // ignore tiny position jitter
     property string lastPlaybackErrorCode: ""
     property string lastPlaybackErrorMessage: ""
+    property double recoverySampleAt: 0
     property real recoveryLastPosition: 0
     property double recoveryLastMovedAt: 0
     property double recoveryUrlStartedAt: 0
@@ -2361,6 +2363,7 @@ Item {
 
     function resetRecoveryWatch() {
         var now = Date.now()
+        root.recoverySampleAt = 0
         root.recoveryLastPosition = 0
         root.recoveryLastMovedAt = now
         root.recoveryUrlStartedAt = now
@@ -2389,15 +2392,38 @@ Item {
             root.handlePlaybackFailure(root.lastPlaybackErrorMessage || root.lastPlaybackErrorCode)
     }
 
-    function tickRecoveryWatch() {
-        if (!root.visible || root.recoveryExcluded())
-            return
-        if (root.starting || root.errored || mpv.pause || !root.fileReady)
-            return
+    // Only reset observation clocks. A pause, seek or buffer must never consume
+    // a pending wake seek or change the source's retry budget.
+    function suspendRecoverySample() {
+        root.recoverySampleAt = 0
+        root.recoveryLastMovedAt = 0
+        root.recoveryNoVideoSince = 0
+        root.recoveryUrlStartedAt = 0
+    }
 
+    function tickRecoveryWatch() {
         var now = Date.now()
-        var pos = Number(mpv.position || 0)
-        if (pos > root.recoveryLastPosition + root.positionAdvanceEpsilonSec) {
+        var pos = Number(mpv.position)
+        var buffer = mpv.cacheBufferingState
+        if (!root.visible || root.recoveryExcluded() || root.starting || root.errored
+                || mpv.pause || !root.fileReady || root.resumeChoiceOpen || root.audioHandoffPaused
+                || root.seeking || root.seekTargetSec >= 0 || mpv.coreSeeking || root.abLoopSeeking
+                || root.streamRouteRestorePending || root.streamRouteRestoreLoadPending
+                || root.watchPartyRoomActive || (typeof Live !== "undefined" && Live.isLive)
+                || (buffer >= 0 && buffer < 100) || !isFinite(pos) || pos < 0) {
+            root.suspendRecoverySample()
+            return
+        }
+
+        // A missed wake interval belongs to tickWakeReconnect. A backwards
+        // discontinuity is progress too (seek or loop), never a frozen clock.
+        if (root.recoverySampleAt > 0 && (now < root.recoverySampleAt
+                || now - root.recoverySampleAt >= root.wakeReconnectGapSeconds * 1000))
+            root.suspendRecoverySample()
+        root.recoverySampleAt = now
+        if (!root.recoveryUrlStartedAt)
+            root.recoveryUrlStartedAt = now
+        if (!root.recoveryLastMovedAt || Math.abs(pos - root.recoveryLastPosition) > root.positionAdvanceEpsilonSec) {
             root.recoveryLastPosition = pos
             root.recoveryLastMovedAt = now
         }
@@ -2424,10 +2450,16 @@ Item {
             return
         }
 
-        if (pos < root.positionStartedFloorSec &&
-                now - root.recoveryLastMovedAt > root.positionFrozenSeconds * 1000) {
+        // Mid-play needs stronger evidence than startup. Only walk the
+        // current item's candidate ladder, away from EOF, after two windows.
+        var early = pos < root.positionStartedFloorSec
+        if (!early && (!(mpv.duration > pos + 5) || !isFinite(mpv.duration)
+                || !root.recoverySawVideo || root.homePlaybackActive
+                || root.currentStreamIndex < 0 || root.currentStreamIndex >= root.streamCandidates.length))
+            return
+        var graceMs = root.positionFrozenSeconds * 1000 * (early ? 1 : 2)
+        if (now - root.recoveryLastMovedAt > graceMs)
             root.handlePlaybackFailure("position frozen")
-        }
     }
 
     // Android background quiesce retires the Stream route, so restoring Media3
@@ -3973,6 +4005,8 @@ Item {
         var seg = SkipSegments.activeSegment(root.skipSegments, mpv.position)
         if (!seg || seg.key === root.dismissedSkipKey)
             return null
+        if (seg.kind === "outro" && SkipSegments.isCreditScene(root.chapterAtFraction(mpv.position).title))
+            return null
         return seg
     }
 
@@ -3987,7 +4021,14 @@ Item {
         var skip = seg || root.currentSkipSegment()
         if (!skip || mpv.duration <= 0)
             return
-        root.seekTo(Math.min(mpv.duration - 0.25, skip.endSec + root.skipSafetyOffsetSec))
+        var target = Math.min(mpv.duration - 0.25, skip.endSec + root.skipSafetyOffsetSec)
+        if (skip.kind === "outro") {
+            // Never let an overlapping provider range skip a marked scene.
+            if (SkipSegments.isCreditScene(root.chapterAtFraction(mpv.position).title)) return
+            var scene = SkipSegments.creditSceneStart(mpv.chapters, mpv.position, target)
+            if (scene >= 0) target = scene
+        }
+        root.seekTo(target)
         root.dismissedSkipKey = skip.key
     }
 
@@ -4742,6 +4783,11 @@ Item {
         if (prev >= 0 && r.idx > 0 && r.count > 1 && (r.startSec || 0) > 1 && !mpv.pause) {
             var name = r.title.length ? (" — " + r.title) : ""
             root.chapterTransient = "Chapter " + (r.idx + 1) + " of " + r.count + name
+            if (r.startSec >= mpv.duration * 0.5 && SkipSegments.classifyChapter(r.title) === "outro"
+                    && SkipSegments.creditSceneStart(mpv.chapters, r.startSec, mpv.duration) >= 0) {
+                root.chapterTransient = qsTr("Scene ahead in the credits")
+                root.wakeChrome()
+            }
             chapterTransientClear.restart()
         }
     }
@@ -5419,6 +5465,7 @@ Item {
         interval: 1000
         repeat: true
         running: root.visible && !root.recoveryExcluded() && !root.starting && !root.errored && !mpv.pause && root.fileReady
+        onRunningChanged: if (!running) root.suspendRecoverySample()
         onTriggered: root.tickRecoveryWatch()
     }
 
@@ -7084,6 +7131,13 @@ Item {
             }
         }
 
+        Pane {
+            shown: root.cinemaHud && audioMenu.panelOpen
+            x: audioMenu.popup.x; y: audioMenu.popup.y; z: audioMenu.popup.z - 1
+            width: audioMenu.popup.width; height: audioMenu.popup.height
+            radius: 14; smoke: 0.6
+        }
+
         // ── Pause info card (Tier 2, 2026-07-20): on pause, the player tells you what
         //    you're watching. Glass card, lower-left, above the dock. No buttons — it is
         //    information, not a menu. NO episode rating (Hemanth veto). ──
@@ -7432,6 +7486,7 @@ Item {
                     Repeater {
                         model: root.skipSegments
                         Rectangle {
+                            required property var modelData
                             visible: mpv.duration > 0
                             x: seekBar.width * root.clamp(modelData.startSec / mpv.duration, 0, 1)
                             width: Math.max(2, seekBar.width * root.clamp((modelData.endSec - modelData.startSec) / mpv.duration, 0, 1))
@@ -7807,6 +7862,8 @@ Item {
 
                     AudioMenu {
                         id: audioMenu
+                        outputPlayer: typeof mpv.configureOutput === "function" ? mpv : null
+                        outputSettings: playerSettings
                         parent: (root.cinemaHud || (root.barTiny && !audioMenu.panelOpen)) ? audioSlot : playerRightControlCluster
                         anchors.horizontalCenter: parent === audioSlot ? audioSlot.horizontalCenter : undefined
                         popupTop: root.cinemaHud ? topGlass.y + topGlass.height + 10 : 0
@@ -7824,7 +7881,7 @@ Item {
                         chipValue: root.audioChipValue
                         count: mpv.audioTracks.length
                         panelWidth: 360
-                        panelHeight: Math.min(310, 86 + Math.max(1, mpv.audioTracks.length) * 48 + 42)
+                        panelHeight: Math.max(1, bottomGlass.y - popupTop - 10)
                         delegateModel: root.audioRows
                         selectedId: mpv.audioTrack
                         emptyText: "No alternate audio tracks in this file."

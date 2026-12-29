@@ -8,8 +8,25 @@ var INTRO_RE = /\b(opening|op|intro|opening credits|theme song)\b/i
 var OUTRO_RE = /\b(ending|ed|outro|credits|closing credits)\b/i
 var RECAP_RE = /\b(recap|previously)\b/i
 
+// An explicit scene label is playable content, even if it contains "credits".
+function isCreditScene(title) {
+    return /^(?:(?:post|mid|after)[\s-]*credits?[\s-]*scene|stinger)(?:\s*[:–—-].*)?$/i.test(String(title || "").trim())
+}
+
+function creditSceneStart(chapters, start, end) {
+    var first = -1
+    for (var i = 0; i < (chapters || []).length; i++) {
+        var c = chapters[i] || ({})
+        var t = Number(c.startSec)
+        if (t >= start && t <= end && (first < 0 || t < first) && isCreditScene(c.title))
+            first = t
+    }
+    return first
+}
+
 function classifyChapter(title) {
     var t = String(title || "")
+    if (isCreditScene(t)) return ""
     if (RECAP_RE.test(t)) return "recap"
     if (INTRO_RE.test(t)) return "intro"
     if (OUTRO_RE.test(t)) return "outro"

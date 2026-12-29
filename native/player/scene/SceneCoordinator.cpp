@@ -58,8 +58,11 @@ SceneCoordinator::SceneCoordinator(QObject *parent) : QObject(parent)
     });
     connect(&m_audio, &SceneAudio::result, this,
             [this](quint64 id, qint64 at, const QVariantMap &data) {
-        if (m_player && id == m_songId && qAbs(position() - at) < songAgeMs)
+        if (m_player && id == m_songId && !m_player->coreSeeking() && qAbs(position() - at) < songAgeMs) {
+            if (data.value("status") == "ready")
+                m_facts.rememberMusic(m_factId, at, data.value("track").toMap());
             publish(m_music, data);
+        }
     });
     connect(&m_credits, &SceneCredits::finished, this,
             [this](const QVariantList &rows, const QString &provider, const QUrl &url, const QString &error) {
@@ -106,8 +109,9 @@ void SceneCoordinator::begin(QObject *player, const QString &mediaId, const QVar
     m_mediaId = mediaId;
     const auto cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     const auto scope = QCryptographicHash::hash(profileId.toUtf8(), QCryptographicHash::Sha256).toHex();
-    m_faces.setCacheRoot(profileId.isEmpty() || cache.isEmpty() ? QString()
-        : QDir(cache).filePath(QStringLiteral("profiles/") + QString::fromLatin1(scope)));
+    m_profileCache = profileId.isEmpty() || cache.isEmpty() ? QString()
+        : QDir(cache).filePath(QStringLiteral("profiles/") + QString::fromLatin1(scope));
+    m_faces.setCacheRoot(m_profileCache);
     m_source = m_player->currentUrl().toString(QUrl::FullyEncoded);
     m_trusted = !trustedStreamUrl.isEmpty() && m_source == trustedStreamUrl;
     m_vinyl = qobject_cast<VinylLocalSource *>(vinylSource);
@@ -118,7 +122,10 @@ void SceneCoordinator::begin(QObject *player, const QString &mediaId, const QVar
     connect(m_player, &MpvItem::playbackGenerationChanged, this, &SceneCoordinator::invalidate);
     connect(m_player, &MpvItem::currentUrlChanged, this, &SceneCoordinator::invalidate);
     connect(m_player, &QObject::destroyed, this, &SceneCoordinator::invalidate);
-    connect(m_player, &MpvItem::audioTrackChanged, this, &SceneCoordinator::clearMusic);
+    connect(m_player, &MpvItem::audioTrackChanged, this, [this] {
+        clearMusic();
+        refreshFacts();
+    });
     connect(m_player, &MpvItem::durationChanged, this, &SceneCoordinator::refreshFacts);
     connect(m_player, &MpvItem::chaptersChanged, this, &SceneCoordinator::refreshFacts);
     connect(m_player, &MpvItem::coreSeekingChanged, this, [this] {
@@ -153,6 +160,7 @@ void SceneCoordinator::stop()
     m_credits.cancel();
     m_faces.cancel();
     m_facts.cancel();
+    m_profileCache.clear();
     m_metadata.clear();
     m_knowledge.clear();
     resetTitle();
@@ -183,6 +191,7 @@ void SceneCoordinator::updateMetadata(const QVariantMap &metadata)
     if (!m_player || m_metadata == metadata) return;
     const auto next = SceneIdentity::resolve(m_mediaId, metadata);
     if (next.id != m_title.id) {
+        clearMusic();
         disconnect(m_frame);
         m_frame = {};
         ++m_castId;
@@ -209,7 +218,8 @@ void SceneCoordinator::refreshFacts()
     }
     info.insert("mpvChapters", chapters);
     info.insert("durationMs", qRound64(m_player->duration() * 1000));
-    m_facts.begin(++m_factId, m_mediaId, m_source, info);
+    m_facts.begin(++m_factId, m_mediaId, m_source, info,
+                  m_title.id == m_mediaId ? m_profileCache : QString(), selectedAudio(m_player));
     if (!m_player->coreSeeking()) m_facts.update(m_factId, position());
 }
 

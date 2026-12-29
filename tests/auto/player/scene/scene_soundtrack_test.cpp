@@ -30,6 +30,37 @@ class SceneSoundtrackTest : public QObject
                                               QJsonObject{{"name", "B"}}}}};
     }
 private Q_SLOTS:
+    void interruptedAlbumDetailOnlySuggestsSearch()
+    {
+        SceneSoundtrack s;
+        QSignalSpy spy(&s, &SceneSoundtrack::finished);
+        s.lookup(id, metadata);
+        s.receive(links());
+        s.unavailable();
+        const QVariantMap expected{{"query", "Example"}};
+        QCOMPARE(spy.takeFirst().first().toMap(), expected);
+        QVERIFY(s.m_cache.isEmpty());
+        s.lookup(id, metadata);
+        s.unavailable();
+        QVERIFY(spy.takeFirst().first().toMap().isEmpty());
+    }
+
+    void searchOnlyWhenCatalogueUnavailable()
+    {
+        SceneSoundtrack s;
+        QSignalSpy spy(&s, &SceneSoundtrack::finished);
+        s.lookup(id, {{"id", id}, {"name", "Example film"}});
+        s.receive({{"resource", s.m_resource}, {"relations", QJsonArray{}}});
+        QCOMPARE(spy.takeFirst().first().toMap(), QVariantMap({{"query", "Example film soundtrack"}}));
+        // A cached miss is independent of the current profile's catalogue text.
+        for (const auto &name : {"C:/Private/Example.mkv", "private.mp4", "https://private/?token=a"}) {
+            s.lookup(id, {{"id", id}, {"name", name}});
+            QVERIFY(spy.takeFirst().first().toMap().isEmpty());
+        }
+        s.lookup("tt1234567", {{"id", id}, {"name", "Mismatched title"}});
+        QVERIFY(spy.takeFirst().first().toMap().isEmpty());
+    }
+
     void privateOrConflictingIdentity()
     {
         SceneSoundtrack s;

@@ -18,6 +18,59 @@ class SceneFactsTest final : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void rememberedMusicIsEditionAndProfileBound()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("private.mkv");
+        const auto source = QUrl::fromLocalFile(path).toString();
+        const auto cache = dir.filePath("profile-a");
+        QVERIFY(write(path, sample));
+        SceneFacts owner;
+        QSignalSpy spy(&owner, &SceneFacts::result);
+        quint64 generation = 0;
+        const auto open = [&](const QString &key, const QString &url, const QString &profile, int audio) {
+            spy.clear();
+            owner.begin(++generation, key, url, metadata, profile, audio);
+            owner.update(generation, 15000);
+            QTRY_COMPARE(spy.size(), 2);
+        };
+        open(id, source, cache, 1);
+        QVariantMap track{{"title", "Example"}, {"artist", "Band"}, {"source", "local"},
+                          {"score", 0.89}, {"vinylId", "private-id"}, {"artwork", "private-cover"}};
+        owner.rememberMusic(generation, 15000, track);
+        track["score"] = 0.96;
+        owner.rememberMusic(generation - 1, 15000, track);
+        owner.update(generation, 15000);
+        QVERIFY(!payload(spy).contains("track"));
+        owner.rememberMusic(generation, 15000, track);
+        owner.update(generation, 15000);
+        QCOMPARE(payload(spy).value("track").toMap().value("title").toString(), "Example");
+        owner.update(generation, 17000);
+        QVERIFY(!payload(spy).contains("track"));
+        const QDir folder(cache + "/scene-music-v1");
+        QTRY_COMPARE(folder.entryList({"*.json"}, QDir::Files).size(), 1);
+        QFile file(folder.filePath(folder.entryList({"*.json"}, QDir::Files).first()));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(!file.readAll().contains("private"));
+        file.close();
+        open(id, source, cache, 1);
+        QCOMPARE(payload(spy).value("track").toMap().value("artist").toString(), "Band");
+        QVERIFY(!payload(spy).value("track").toMap().contains("vinylId"));
+        open(id, source, dir.filePath("profile-b"), 1);
+        QVERIFY(!payload(spy).contains("track"));
+        open(id, source, cache, 2);
+        QVERIFY(!payload(spy).contains("track"));
+        open("tt123:1:3", source, cache, 1);
+        QVERIFY(!payload(spy).contains("track"));
+        const auto other = dir.filePath("other.mkv");
+        QVERIFY(write(other, sample));
+        open(id, QUrl::fromLocalFile(other).toString(), cache, 1);
+        QVERIFY(!payload(spy).contains("track"));
+        QVERIFY(write(path, "xyz"));
+        open(id, source, cache, 1);
+        QVERIFY(!payload(spy).contains("track"));
+    }
+
     void catalogue()
     {
         SceneFacts owner;
