@@ -66,6 +66,12 @@ TestCase {
         compare(findChild(notes, "vinylStory").text, "A sourced fact.");
         notes.result = {article: {text: "Invalid", revision: "../other"}};
         verify(!notes.populated);
+        notes.result = {article: {text: "A sample.", revision: 25, title: "A Song", wiki: "Daft Wiki", fandom: "daftpunk"}};
+        compare(notes.editorial.url, "https://daftpunk.fandom.com/wiki/A_Song?oldid=25");
+        compare(notes.editorial.source, "Daft Wiki on Fandom");
+        compare(notes.editorial.license.url, "https://www.fandom.com/licensing");
+        notes.result = {article: {text: "Invalid", revision: 25, title: "Song", wiki: "Wiki", fandom: "other.org/"}};
+        verify(!notes.populated);
         notes.kind = "album";
         notes.query = {title: "In Rainbows", artist: "Radiohead"};
         compare(notes.editorial.source, "TIME");

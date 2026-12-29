@@ -97,17 +97,63 @@ class LinerNotes(unittest.TestCase):
                 "COLOSSEUM_VINYL_DISCOVER_CACHE_DIR": cache}), patch.object(
                 provider, "_discover_http", side_effect=provider.RateLimitError()) as http:
             with self.assertRaises(provider.RateLimitError):
-                provider._wikipedia_song(self.song)
+                provider._song_article(self.song)
             with self.assertRaises(provider.RateLimitError):
-                provider._wikipedia_song(dict(self.song, title="Next song"))
+                provider._song_article(dict(self.song, title="Next song"))
             self.assertEqual(http.call_count, 1)
+
+    def fandom_lookup(self, *, section="Trivia", category="Songs", title="Song", license="CC-BY-SA",
+                      revision=25, markup="", fallback=None):
+        info = {"general": {"sitename": "Daft Wiki", "lang": "en"},
+                "rightsinfo": {"text": license, "url": "https://www.fandom.com/licensing"}}
+        page = {"title": title, "revid": 25, "categories": [{"category": category}],
+                "sections": [{"toclevel": 1, "line": "Lyrics", "index": "1"},
+                             {"toclevel": 1, "line": section, "index": "2"}]}
+        part = {"title": title, "revid": revision, "text": markup}
+        def reply(source, method, params, **kwargs):
+            if source == "wikipedia":
+                data = {"query": {"pages": [fallback] if fallback else []}}
+            elif params["action"] == "query":
+                data = {"query": info}
+            elif "page" in params:
+                data = {"parse": page}
+            else:
+                self.assertEqual(params["oldid"], 25)
+                self.assertEqual(params["section"], "2")
+                data = {"parse": part}
+            return data, "", "0", None, None
+        with patch.dict(os.environ, {"COLOSSEUM_VINYL_DISCOVER_CACHE_DIR": ""}), \
+                patch.object(provider, "_discover_http", side_effect=reply) as http:
+            article = provider._song_article(dict(self.song, artist="Daft Punk"))
+            return article, http.call_count
+
+    def test_fandom_scoped_and_revision_bound(self):
+        markup = ('<blockquote><p>The first performance was an unrelated event.</p></blockquote>'
+                  '<ul><li>The song was <b>recorded</b> at a small studio in Paris.<sup>1</sup></li></ul>')
+        result, calls = self.fandom_lookup(markup=markup)
+        self.assertEqual(calls, 3)
+        self.assertEqual(result, {"fandom": "daftpunk", "wiki": "Daft Wiki", "revision": 25,
+                                  "title": "Song", "text": "The song was recorded at a small studio in Paris."})
+        for options in (dict(category="Albums"), dict(license="Restricted"), dict(title="Song (live)"),
+                        dict(section="Lyrics"), dict(revision=26)):
+            self.assertFalse(self.fandom_lookup(markup=markup, **options)[0])
+
+    def test_fandom_sample_direction_and_wikipedia_fallback(self):
+        markup = '<li>"Earlier" by Composer (Pitch-shifted up by one semitone)</li>'
+        story, _ = self.fandom_lookup(section="Samples used", markup=markup)
+        self.assertIn("pitched up one semitone", story["text"])
+        later, _ = self.fandom_lookup(section="Sampled in", markup='<li>"Later" by Band</li>')
+        self.assertEqual(later["text"], "This track was sampled in “Later” by Band.")
+        wiki = {"ns": 0, "title": "Song", "lastrevid": 456,
+                "extract": '"Song" is a song by Daft Punk. The song was inspired by a long train journey.'}
+        self.assertEqual(self.fandom_lookup(section="Lyrics", fallback=wiki)[0]["revision"], 456)
 
     def test_independent_sources(self):
         request = dict(self.song, includeStory=True)
-        with patch.object(provider, "_wikipedia_song", return_value={"revision": 3, "text": "A fact."}):
+        with patch.object(provider, "_song_article", return_value={"revision": 3, "text": "A fact."}):
             self.mb.get_json.side_effect = provider.RateLimitError()
             self.assertEqual(provider.handle(request, mb_client=self.mb)["article"]["revision"], 3)
-        with patch.object(provider, "_wikipedia_song", side_effect=provider.ProviderTimeoutError()):
+        with patch.object(provider, "_song_article", side_effect=provider.ProviderTimeoutError()):
             self.mb.get_json.side_effect = [{"recordings": [self.row]}, self.row]
             self.assertIn("composer", provider.handle(request, mb_client=self.mb)["groups"])
 

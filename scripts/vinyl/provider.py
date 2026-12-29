@@ -3646,6 +3646,13 @@ _WEEK_ART_HOSTS = {"itunes": ("mzstatic.com",), "deezer": ("dzcdn.net",),
                    "youtube-music": ("ytimg.com", "ggpht.com", "googleusercontent.com")}
 _CHART_TTL = 24 * 3600
 _WIKIPEDIA_TTL = 7 * _CHART_TTL
+# Explicit community identities. Never construct a hostname from a catalogue artist.
+_FANDOM_WIKIS = {
+    "daft punk": ("daftpunk", "Daft Wiki"),
+    "radiohead": ("radiohead", "Radiohead Knowledge Base"),
+    "eminem": ("eminem", "Eminem Wiki"),
+    "taylor swift": ("taylorswift", "Taylor Swift Wiki"),
+}
 
 
 class _DiscoverNoRedirect(urllib.request.HTTPRedirectHandler):
@@ -3763,10 +3770,16 @@ def _discover_http(source, method, params, language="", *, transport=None, timeo
     elif source == "kworb":
         url = "https://kworb.net" + method  # Only fixed editorial chart paths.
         headers = {"User-Agent": _CHART_USER_AGENT}
-    elif source == "wikipedia":
-        url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
+    elif source in ("wikipedia", "fandom"):
+        endpoint = "https://en.wikipedia.org/w/api.php?"
+        if source == "fandom":
+            host = _FANDOM_WIKIS[method][0]
+            endpoint = f"https://{host}.fandom.com/api.php?"
+            method = params["action"]
+        url = endpoint + urllib.parse.urlencode(
             dict(params, action=method, format="json", formatversion=2))
-        headers = {"User-Agent": _CHART_USER_AGENT}
+        headers = {"User-Agent": _CHART_USER_AGENT if source == "wikipedia" else
+                   "ColosseumVinyl/1.0 (https://getcolosseum.com)"}
     elif source == "listenbrainz":
         url = "https://api.listenbrainz.org/1/" + method
         headers = {"User-Agent": _CHART_USER_AGENT, "Accept": "application/json"}
@@ -3791,7 +3804,7 @@ def _discover_http(source, method, params, language="", *, transport=None, timeo
     if source != "jiosaavn":
         headers["Accept-Language"] = "en-US,en;q=0.9"
     label = {"lastfm": "Last.fm", "kworb": "Kworb", "wikipedia": "Wikipedia", "listenbrainz": "ListenBrainz",
-             "itunes": "iTunes", "deezer": "Deezer"}.get(source, "JioSaavn")
+             "itunes": "iTunes", "deezer": "Deezer", "fandom": "Fandom"}.get(source, "JioSaavn")
     try:
         opener = transport or urllib.request.build_opener(_DiscoverNoRedirect())
         with opener.open(urllib.request.Request(url, data=body, headers=headers), timeout=timeout) as response:
@@ -6179,54 +6192,163 @@ def _song_excerpt(pages, title, artist):
     if len(matches) != 1:
         return {}
     page = matches[0]
+    text = _story_sentence(page["extract"].splitlines())
+    return {"revision": page["lastrevid"], "text": text} if text else {}
+
+
+def _story_sentence(lines):
     candidates = []
-    for line in page["extract"].splitlines():
+    for line in lines:
         for sentence in re.split(r'(?<=[.!?])\s+(?=[A-Z0-9"])', line.strip()):
             if not (40 <= len(sentence) <= 225 and len(sentence.split()) <= 25 and sentence.endswith(".")):
                 continue
             if (sentence.endswith("..") or re.search(r'\b(?:song|single|track) (?:recorded )?by\b', sentence, re.I)
-                    or re.search(r'\b(?:lyrics?|chorus|verse|sings?|sang|raps?|citation needed)\b', sentence, re.I)
+                    or re.search(r'\b(?:lyrics?|chorus|verse|sings?|sang|raps?|citation needed|rumou?red|speculated|possibly|allegedly|believed|unconfirmed|said to be)\b', sentence, re.I)
                     or sentence.count('"') % 2 or sentence.count("(") != sentence.count(")")
-                    or re.match(r'^(?:He|She|They|His|Her|Their|This|These|However|There|Also)\b', sentence)
+                    or re.match(r'^(?:He|She|They|His|Her|Their|This(?! song )|These|However|There|Also)\b', sentence)
                     or re.search(r'\b(?:Dr|Mr|Ms|St|Jr|feat|vs|[A-Z])\.$', sentence)):
                 continue
             for rank, pattern in enumerate((
-                    r"inspir|sample[ds]?|originally|improvis|demo\b|written (?:after|during|while|in response)|recorded (?:at|in|using|by)|based on",
+                    r"inspir|sample[ds]?|originally|improvis|demo\b|written (?:after|during|while|in response)|recorded (?:at|in|using|by)|based on|replaced (?:by|with)|filmed|directed by",
                     r"\bfirst\b|grammy|academy award|won |record for|longest|youngest|nominated|voted|ranked",
                     r"topped|peaked|number one|number-one|platinum|million|weeks on|best-selling")):
                 if re.search(pattern, sentence, re.I):
                     candidates.append((rank + (2 if sentence.startswith(("It ", "Its ")) else 0), sentence))
                     break
-    if not candidates:
-        return {}
-    return {"revision": page["lastrevid"], "text": min(candidates, key=lambda pair: pair[0])[1]}
+    return min(candidates, key=lambda pair: pair[0])[1] if candidates else ""
 
 
-def _wikipedia_song(request):
-    title, artist = request.get("title"), request.get("artist")
-    if any(not isinstance(s, str) or len(s) > 150 or not _lyrics_key(s)
-           or re.search(r"[|#:\x00-\x1f]", s) for s in (title, artist)):
-        return {}
+class _WikiSection(HTMLParser):
+    """Keep paragraphs and list items, excluding quotes, templates and footnotes."""
+    def __init__(self):
+        super().__init__()
+        self.lines = []
+        self.parts = []
+        self.blocked = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("blockquote", "q", "script", "style", "table", "figure", "sup", "aside", "pre"):
+            self.blocked.append(tag)
+        elif not self.blocked and tag in ("p", "li"):
+            self.parts = [""]
+
+    def handle_data(self, data):
+        if self.parts and not self.blocked:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag):
+        if self.blocked:
+            if tag == self.blocked[-1]:
+                self.blocked.pop()
+        elif tag in ("p", "li") and self.parts:
+            self.lines.append(" ".join("".join(self.parts).split()))
+            self.parts = []
+
+
+def _fandom_song(artist, title):
+    host, name = _FANDOM_WIKIS[artist]
+
+    def api(**params):
+        return _discover_http("fandom", artist, params, timeout=3)
+
+    def rights():
+        data, *headers = api(action="query", meta="siteinfo", siprop="rightsinfo|general")
+        info = data["query"]
+        allowed = (info["general"]["sitename"] == name and info["general"]["lang"] == "en"
+                   and info["rightsinfo"]["text"] == "CC-BY-SA"
+                   and info["rightsinfo"]["url"] == "https://www.fandom.com/licensing")
+        return allowed, *headers
+
     def load():
-        cooldown = ["wikipedia-song-backoff"]
+        allowed, _, _ = _discover_cached(["fandom-rights", host], _WIKIPEDIA_TTL, False, rights,
+                                         lambda v: type(v) is bool, honor_headers=True)
+        if not allowed:
+            return {}, "", "0", None, None
+        data, *headers = api(action="parse", page=title, redirects=1, prop="sections|revid|categories")
+        page = data["parse"]
+        revision = page["revid"]
+        if (page["title"].casefold() not in (title.casefold(), title.casefold() + " (song)")
+                or type(revision) is not int or revision <= 0
+                or not any(re.search(r"(?:^|_)(?:songs?|singles?)$", c["category"], re.I)
+                           for c in page["categories"])):
+            return {}, *headers
+        sections = {s["line"].strip().lower(): s["index"] for s in page["sections"]
+                    if s.get("toclevel") == 1 and str(s.get("index", "")).isdigit()}
+        choices = ("trivia", "samples used", "history", "recording", "background", "sampled in", "music video")
+        section = next((candidate for candidate in choices if candidate in sections), None)
+        if not section:
+            return {}, *headers
+        # Fetch just one section. Pin the revision so edits cannot move a different
+        # section (such as lyrics) under the chosen index.
+        data, *headers = api(action="parse", oldid=revision, section=sections[section],
+                             prop="text|revid", disableeditsection=1)
+        part = data["parse"]
+        if part["revid"] != revision or part["title"] != page["title"]:
+            return {}, *headers
+        body = _WikiSection()
+        body.feed(part["text"])
+        body.close()
+        text = _story_sentence(body.lines)
+        if section in ("samples used", "sampled in"):
+            for line in body.lines:
+                match = re.fullmatch(r'"([^"]{1,80})" by ([^"()]{1,70}?)(?: \(([^)]*)\))?', line)
+                if match:
+                    recording = f'“{match[1]}” by {match[2]}'
+                    text = (f"This track samples {recording}." if section == "samples used"
+                            else f"This track was sampled in {recording}.")
+                    pitch = re.fullmatch(r"pitch-shifted (up|down) by (one semitone|[2-9] semitones)",
+                                         (match[3] or "").lower())
+                    if pitch and section == "samples used":
+                        text = f"The sample of {recording} was pitched {pitch[1]} {pitch[2]}."
+                    break
+        if not text:
+            return {}, *headers
+        return dict(text=text, revision=revision, fandom=host, wiki=name, title=page["title"]), *headers
+
+    return _cached_song_article(["fandom-song-v1", host, title], "fandom", load)
+
+
+def _cached_song_article(key, source, fetch):
+    def load():
+        cooldown = [source + "-song-backoff"]
         last = _discover_read(cooldown, lambda v: v is True)
         if last and time.time() < last["time"] + last["ttl"]:
             raise RateLimitError()
-        titles = [title, title + " (song)", f"{title} ({artist} song)"]
         try:
-            response, *headers = _discover_http("wikipedia", "query", {
-                "titles": "|".join(titles), "redirects": 1, "prop": "extracts|info",
-                "exintro": 1, "explaintext": 1, "exlimit": 3, "exchars": 6000,
-            }, timeout=5)
+            return fetch()
         except RateLimitError as exc:
             _discover_write(cooldown, {"time": time.time(), "ttl": exc.retry_after,
                                        "staleAllowed": False, "value": True})
             raise
+
+    value, _, _ = _discover_cached(key, _WIKIPEDIA_TTL, False, load, lambda v: isinstance(v, dict),
+                                    honor_headers=True)
+    return value
+
+
+def _song_article(request):
+    title, artist = request.get("title"), request.get("artist")
+    if any(not isinstance(s, str) or len(s) > 150 or not _lyrics_key(s)
+           or re.search(r"[|#:\x00-\x1f]", s) for s in (title, artist)):
+        return {}
+    if artist.casefold() in _FANDOM_WIKIS:
+        try:
+            article = _fandom_song(artist.casefold(), title)
+            if article:
+                return article
+        except (ProviderError, AttributeError, KeyError, TypeError):
+            pass
+
+    def load():
+        titles = [title, title + " (song)", f"{title} ({artist} song)"]
+        response, *headers = _discover_http("wikipedia", "query", {
+            "titles": "|".join(titles), "redirects": 1, "prop": "extracts|info",
+            "exintro": 1, "explaintext": 1, "exlimit": 3, "exchars": 6000,
+        }, timeout=5)
         pages = response.get("query", {}).get("pages", [])
         return _song_excerpt(pages, title, artist), *headers
-    value, _, _ = _discover_cached(["song-excerpt-v1", title, artist], _WIKIPEDIA_TTL, False,
-                                    load, lambda v: isinstance(v, dict), honor_headers=True)
-    return value
+
+    return _cached_song_article(["song-excerpt-v1", title, artist], "wikipedia", load)
 
 
 def fetch_liner_notes(request, mb_client=None):
@@ -6315,16 +6437,21 @@ def fetch_liner_notes(request, mb_client=None):
 def handle(request, client=None, mb_client=None, population_client=None, source_pool_transport=None):
     if request.get("operation") == "linerNotes":
         if request.get("value") == "song" and request.get("includeStory") is True:
-            try:
-                article = _wikipedia_song(request)
-            except (ProviderError, AttributeError, TypeError, KeyError):
-                article = {}
-            if article:
+            # The two sources are independent. A slow wiki shouldn't add its
+            # network timeout to the MusicBrainz retry budget.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                credits = pool.submit(fetch_liner_notes, request, mb_client)
                 try:
-                    result = fetch_liner_notes(request, mb_client)
+                    article = _song_article(request)
+                except (ProviderError, AttributeError, TypeError, KeyError):
+                    article = {}
+                try:
+                    result = credits.result()
                 except (RateLimitError, ProviderTimeoutError, ProviderUnavailableError):
+                    if not article:
+                        raise
                     result = {}
-                return dict(result, article=article)
+                return dict(result, article=article) if article else result
         return fetch_liner_notes(request, mb_client)
     if request.get("operation") == "chartWeek":
         return fetch_chart_week(request, client)

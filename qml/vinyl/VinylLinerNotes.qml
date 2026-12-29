@@ -24,10 +24,21 @@ Column {
     readonly property var roles: Object.keys(headings).filter(k => groups[k]?.length
         && !(kind === "artist" && k === "formerly") && !(kind === "song" && k === "samples"))
     readonly property var bundled: Stories.lookup(kind, query)
-    readonly property var editorial: bundled || (kind === "song" && result.article?.text
-        && /^[1-9][0-9]*$/.test(String(result.article.revision))
-        ? {source: qsTr("Wikipedia contributors"), text: result.article.text,
-           url: "https://en.wikipedia.org/w/index.php?oldid=" + result.article.revision} : null)
+    readonly property var editorial: {
+        if (bundled) return bundled;
+        const a = result.article;
+        if (kind !== "song" || !a?.text || !/^[1-9][0-9]*$/.test(String(a.revision))) return null;
+        if (a.fandom !== undefined) {
+            if (!/^[a-z0-9-]+$/.test(a.fandom) || !a.title || !a.wiki) return null;
+            return {source: qsTr("%1 on Fandom").arg(a.wiki), text: a.text,
+                    url: "https://" + a.fandom + ".fandom.com/wiki/"
+                         + encodeURIComponent(a.title.replace(/ /g, "_")) + "?oldid=" + a.revision,
+                    license: {source: "CC BY-SA", url: "https://www.fandom.com/licensing"}};
+        }
+        return {source: qsTr("Wikipedia contributors"), text: a.text,
+                url: "https://en.wikipedia.org/w/index.php?oldid=" + a.revision,
+                license: {source: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/"}};
+    }
     readonly property bool populated: !!editorial || roles.length > 0 || fact.text.length > 0
     property bool expanded: false
     spacing: 12
@@ -89,16 +100,19 @@ Column {
             width: parent.width
             spacing: 6
             Repeater {
-                model: !root.editorial ? [] : root.bundled ? [root.editorial] : [root.editorial,
-                    {source: "CC BY-SA 4.0", url: "https://creativecommons.org/licenses/by-sa/4.0/"}]
+                model: !root.editorial ? [] : root.editorial.license
+                       ? [root.editorial, root.editorial.license] : [root.editorial]
                 delegate: KeyboardAction {
                     required property var modelData
-                    implicitWidth: publisher.implicitWidth + 8
+                    implicitWidth: Math.min(root.width, publisher.implicitWidth + 8)
                     implicitHeight: 36
                     accessibleName: modelData.source
                     onTriggered: Qt.openUrlExternally(modelData.url)
                     Text {
                         id: publisher
+                        width: parent.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
                         text: parent.modelData.source
                         font.underline: true
