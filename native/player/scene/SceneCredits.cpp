@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QTimer>
+#include <algorithm>
 
 namespace {
 constexpr int maxBytes = 1024 * 1024;
@@ -77,6 +78,7 @@ void SceneCredits::cancel()
         m_reply.clear();
     }
     m_regular.clear();
+    m_portrait = 0;
 }
 
 QCache<QString, SceneCredits::Gallery> &SceneCredits::cache()
@@ -116,6 +118,10 @@ void SceneCredits::publish(QVariantList rows)
 {
     if (rows.isEmpty()) {
         fail(tr("No usable cast portraits for this title."));
+        return;
+    }
+    if (rows.first().toMap().value("displayOnly").toBool()) {
+        Q_EMIT finished(rows, "TVmaze", QUrl("https://www.tvmaze.com/"), {});
         return;
     }
     const auto url = m_movie ? QStringLiteral("https://www.themoviedb.org/movie/%1")
@@ -158,13 +164,23 @@ void SceneCredits::load(const QString &mediaId, const QVariantMap &metadata)
         }
         m_id = tmdb;
     }
+    const bool publicCast = m_movie && !tmdb && qEnvironmentVariableIsEmpty("COLOSSEUM_TMDB_READ_TOKEN");
     if (const auto *hit = cached(m_key); hit && (m_id <= 0 || hit->id == m_id)) {
         m_id = hit->id;
         publish(hit->rows);
         return;
     }
     if (m_movie) {
-        if (qEnvironmentVariableIsEmpty("COLOSSEUM_TMDB_READ_TOKEN")) {
+        if (publicCast) {
+            m_key.prepend("public:");
+            if (const auto *hit = cached(m_key); hit && (m_id <= 0 || hit->id == m_id)) {
+                publish(hit->rows);
+                return;
+            }
+            // Re-read the public credits by ID. Never send a file, cue sheet or
+            // extension-supplied name to a people search.
+            request(Stage::Catalogue, QUrl("https://v3-cinemeta.strem.io/meta/movie/" + m_root + ".json"));
+        } else if (qEnvironmentVariableIsEmpty("COLOSSEUM_TMDB_READ_TOKEN")) {
             fail(tr("Movie cast lookup needs a TMDB read token."));
         } else if (m_id <= 0) {
             request(Stage::FindMovie, QUrl(QStringLiteral("https://api.themoviedb.org/3/find/%1?external_source=imdb_id").arg(m_root)));
@@ -181,6 +197,21 @@ void SceneCredits::load(const QString &mediaId, const QVariantMap &metadata)
     }
     const auto query = m_tvdb ? QStringLiteral("thetvdb=%1").arg(m_tvdb) : QStringLiteral("imdb=") + m_root;
     request(Stage::Show, QUrl(QStringLiteral("https://api.tvmaze.com/lookup/shows?") + query));
+}
+
+void SceneCredits::nextPortrait()
+{
+    // A name match can illustrate a credit, never train the frame matcher.
+    if (m_portrait < qMin(6, int(m_regular.size()))) {
+        const auto name = m_regular.at(m_portrait).toMap().value("name").toString();
+        request(Stage::Portrait, QUrl::fromEncoded("https://api.tvmaze.com/search/people?q=" + QUrl::toPercentEncoding(name)));
+        return;
+    }
+    if (std::any_of(m_regular.cbegin(), m_regular.cend(), [](const QVariant &row) {
+            return row.toMap().contains("portrait");
+        }))
+        remember(m_key, m_regular);
+    publish(m_regular);
 }
 
 void SceneCredits::movie()
@@ -220,6 +251,11 @@ void SceneCredits::request(Stage stage, const QUrl &url)
         m_reply.clear();
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError || reply->bytesAvailable() > maxBytes) {
+            if (stage == Stage::Portrait && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 429) {
+                ++m_portrait;
+                nextPortrait();
+                return;
+            }
             fail(tr("Cast lookup unavailable. Try again later."));
             return;
         }
@@ -232,6 +268,45 @@ void SceneCredits::receive(Stage stage, const QByteArray &body)
     const auto doc = QJsonDocument::fromJson(body);
     const auto obj = doc.object();
     switch (stage) {
+    case Stage::Catalogue: {
+        const auto meta = obj.value("meta").toObject();
+        if (meta.value("id") != m_root || meta.value("type") != "movie"
+            || (meta.contains("imdb_id") && meta.value("imdb_id") != m_root)
+            || (m_id > 0 && meta.value("moviedb_id").toVariant().toInt() != m_id)
+            || animated(meta.value("genres").toArray().toVariantList())) {
+            fail(tr("This movie could not be verified."));
+            return;
+        }
+        for (const auto &entry : meta.value("cast").toArray()) {
+            const auto name = entry.toString().simplified();
+            if (name.isEmpty() || name.size() > 120) continue;
+            m_regular.append(QVariantMap{{"name", name}, {"displayOnly", true}});
+            if (m_regular.size() == maxRows) break;
+        }
+        nextPortrait();
+        return;
+    }
+    case Stage::Portrait: {
+        const auto name = m_regular.at(m_portrait).toMap().value("name").toString();
+        QJsonArray exact;
+        for (const auto &hit : doc.array()) {
+            const auto person = hit.toObject().value("person").toObject();
+            if (!person.value("name").toString().simplified().compare(name, Qt::CaseInsensitive))
+                exact.append(hit);
+        }
+        if (exact.size() == 1) {
+            const auto rows = portraits(exact, false);
+            if (!rows.isEmpty()) {
+                auto row = rows.first().toMap();
+                row.insert("displayOnly", true);
+                m_regular[m_portrait] = row;
+                if (m_portrait + 1 < qMin(6, int(m_regular.size()))) publish(m_regular);
+            }
+        }
+        ++m_portrait;
+        nextPortrait();
+        return;
+    }
     case Stage::Show: {
         m_id = obj.value("id").toInt();
         const auto ids = obj.value("externals").toObject();

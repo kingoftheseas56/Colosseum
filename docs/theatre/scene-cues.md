@@ -2,34 +2,24 @@
 
 On the desktop mpv player, open **Scene details** from the information button
 beside the title or from the right-click menu. The popover follows the playback
-position. Closing it stops matching. Ordinary catalogue facts remain under
-**About this title**. A cue can add names, music and attributed notes even
-when the optional recognition tools are unavailable.
+position. **Cast** shows portraits, **Details** includes credits and trivia,
+and **Chapters** lists jump points when the video supplies them. The scrub
+bar keeps chapter names in its hover preview.
 
-**Identify cast** requests a candidate gallery for this title. Episodes use
-the series IMDb ID to look up [TVmaze credits](https://www.tvmaze.com/api).
-Movies need matching Theatre and TMDB IDs and an optional
-`COLOSSEUM_TMDB_READ_TOKEN` in the process environment. The lookup sends an
-ID and requests portraits. Face comparisons use the player's current video
-frame locally. Matches are estimates, limited to available credited portraits.
-The player skips known animation. It does not upload frames or store a face
-database.
+Opening the panel requests public cast by catalogue ID. Episodes use
+[TVmaze credits](https://www.tvmaze.com/api). Movies can use TMDB with
+`COLOSSEUM_TMDB_READ_TOKEN`. Without a token, Theatre looks up a movie by
+IMDb ID in Cinemeta and searches TVmaze for up to six public cast names.
+Only a single exact name match with a trusted image can supply a portrait.
+Those portraits are for display only. An actor can share a name with another person.
 
-**Identify music** checks local Vinyl albums matching the title. **Choose music**
-lets you supply up to 12 candidate tracks yourself. The comparison uses
-FFmpeg with Chromaprint on the selected internal audio track of a local
-video or a verified Theatre loopback stream. It compares 16 seconds of audio
-against up to eight minutes of each reference. Short musical passages, dialogue,
-different recordings and different edits may prevent a match. It does not
-scan a public music catalogue. A confirmed library match opens the song
-in Vinyl without autoplay. Cue metadata and file names open a search when
-you select **Find in Vinyl**.
+**Identify cast** starts optional local frame comparisons for supported
+title-linked galleries. Matches are estimates. Theatre skips known animation
+and never uploads frames. Closing the panel stops matching.
 
-**Soundtrack album** looks up the catalogue IMDb ID in MusicBrainz. A named album
-requires a unique IMDb link and a confirmed soundtrack album with an artist
-credit. Select the confirmed album to search Vinyl for its title and artist.
-The album is separate from the music playing at the current position.
-Both lookups stay in Theatre on a miss. The retry icon repeats the lookup.
+A song appears only for a timed cue or a saved match at this position.
+Select the song to open Vinyl. Seeking clears the old cue. No soundtrack
+search runs on a miss.
 
 For a recognised local video, a strong Vinyl library match (score at least
 0.90) can reappear within two seconds of the sampled position. The profile
@@ -111,7 +101,7 @@ or a later `revealMs` and disappears at `endMs`. The same rule applies after
 seeking. Marking a cue `"spoiler": true` hides it entirely. Keep sheets within
 512 KiB, 1024 cues and 24 hours. Known durations must match within 500 ms.
 
-Use a timed cue with attributed text for a specific scene’s filming location
+Use a timed cue with attributed text for a specific sceneâ€™s filming location
 or production trivia. For title-wide notes, add a top-level `titleFacts` array
 of objects with `text`, `source`, optional `sourceUrl` and an explicit
 `"spoiler": false`. Omit timing fields from these entries. Theatre keeps them

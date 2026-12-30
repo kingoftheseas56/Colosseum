@@ -16,7 +16,7 @@ class MpvItem;
 class VinylLocalSource;
 
 // Lifetime is the open Theatre popover. All timestamps are in media time.
-// No network request or frame sampling starts merely by opening the popover.
+// Open loads public credits. Video frame sampling requires explicit identification.
 class SceneCoordinator : public QObject
 {
     Q_OBJECT
@@ -67,6 +67,7 @@ private:
     void invalidate();
     void refreshFacts();
     void resetTitle();
+    void loadCredits();
     void clearMusic();
     void publish(QVariantMap &current, const QVariantMap &value);
     void sample(qint64 position);
@@ -97,4 +98,5 @@ private:
     qint64 m_previous = -1, m_lastSample = -1, m_facePosition = -1, m_songPosition = -1;
     int m_request = -1, m_candidate = -1;
     bool m_trusted = false;
+    bool m_matching = false;
 };

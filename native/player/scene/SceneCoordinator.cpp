@@ -74,6 +74,12 @@ SceneCoordinator::SceneCoordinator(QObject *parent) : QObject(parent)
             publish(m_visual, state("unavailable", error));
             return;
         }
+        if (!m_matching || rows.first().toMap().value("displayOnly").toBool()) {
+            m_matching = false;
+            m_visual = state("credits", {});
+            Q_EMIT changed();
+            return;
+        }
         m_faces.begin(++m_castId, rows, false);
         Q_EMIT changed();
         tick();
@@ -135,6 +141,7 @@ void SceneCoordinator::begin(QObject *player, const QString &mediaId, const QVar
     m_metadata = metadata;
     m_title = SceneIdentity::resolve(mediaId, metadata);
     Q_EMIT changed();
+    loadCredits();
     refreshFacts();
     m_clock.start();
     tick();
@@ -170,6 +177,7 @@ void SceneCoordinator::stop()
 
 void SceneCoordinator::resetTitle()
 {
+    m_matching = false;
     m_people.cancel();
     m_soundtrack.cancel();
     m_title = {};
@@ -190,7 +198,8 @@ void SceneCoordinator::updateMetadata(const QVariantMap &metadata)
 {
     if (!m_player || m_metadata == metadata) return;
     const auto next = SceneIdentity::resolve(m_mediaId, metadata);
-    if (next.id != m_title.id) {
+    const bool changedTitle = next.id != m_title.id;
+    if (changedTitle) {
         clearMusic();
         disconnect(m_frame);
         m_frame = {};
@@ -203,6 +212,7 @@ void SceneCoordinator::updateMetadata(const QVariantMap &metadata)
     m_title = next;
     m_metadata = metadata;
     Q_EMIT changed();
+    if (changedTitle) loadCredits();
     refreshFacts();
 }
 
@@ -231,7 +241,7 @@ void SceneCoordinator::seek()
     m_sampleClock.invalidate();
     clearMusic();
     publish(m_knowledge, {});
-    if (!anime() && !m_gallery.isEmpty() && m_visual.value("status") != "unavailable")
+    if (m_matching && !m_gallery.isEmpty() && m_visual.value("status") != "unavailable")
         m_faces.begin(++m_castId, m_gallery, false);
 }
 
@@ -247,7 +257,7 @@ void SceneCoordinator::tick()
         publish(m_visual, state("loading", tr("Checking the current frame…")));
     }
     if (m_songPosition >= 0 && qAbs(now - m_songPosition) >= songAgeMs) clearMusic();
-    if (!anime() && !m_gallery.isEmpty() && m_visual.value("status") != "unavailable") sample(now);
+    if (m_matching && !m_gallery.isEmpty() && m_visual.value("status") != "unavailable") sample(now);
 }
 
 void SceneCoordinator::sample(qint64 now)
@@ -266,6 +276,12 @@ void SceneCoordinator::sample(qint64 now)
 }
 
 void SceneCoordinator::identifyCast()
+{
+    m_matching = !anime();
+    loadCredits();
+}
+
+void SceneCoordinator::loadCredits()
 {
     if (!m_player || m_title.id.isEmpty()) return;
     disconnect(m_frame);

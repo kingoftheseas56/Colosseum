@@ -22,7 +22,7 @@ Q_SIGNALS:
                   const QString &error);
 
 private:
-    enum class Stage { Show, Cast, Episode, Guests, FindMovie, Movie };
+    enum class Stage { Show, Cast, Episode, Guests, FindMovie, Movie, Catalogue, Portrait };
     struct Gallery {
         int id;
         QVariantList rows;
@@ -32,6 +32,7 @@ private:
     void remember(const QString &key, const QVariantList &rows);
     void episode();
     void movie();
+    void nextPortrait();
     void publish(QVariantList rows);
     void request(Stage stage, const QUrl &url);
     void receive(Stage stage, const QByteArray &body);
@@ -44,6 +45,7 @@ private:
     QString m_root;
     int m_tvdb = 0;
     QVariantList m_regular;
+    int m_portrait = 0;
     bool m_movie = false;
     int m_season = -1;
     int m_number = -1;

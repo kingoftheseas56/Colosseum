@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs as Dialogs
 import QtQuick.Window
 import Colosseum.Player
 import "PlayerFocusContainment.js" as FocusContainment
@@ -14,14 +13,12 @@ FocusScope {
     objectName: "theatreSceneDetails"
     property bool glass: true
     property bool vinylAvailable: false
-    property string albumQuery: ""
+    property var playback: null
     property bool compact: false
     readonly property var faces: coordinator.visual.matches || []
     readonly property var cast: faces.length ? faces : coordinator.knowledge.cast || []
     readonly property var song: coordinator.music.track?.title ? coordinator.music.track
                                                              : coordinator.knowledge.track || ({})
-    readonly property bool comparing: coordinator.music.status === "loading"
-    readonly property bool retryMatch: ["empty", "unavailable", "error"].includes(coordinator.music.status)
     readonly property var notes: coordinator.knowledge.facts || []
     // Only timed credits and frame matches can claim a place in this scene.
     property string titleId
@@ -35,11 +32,8 @@ FocusScope {
     readonly property var people: JSON.parse(castKey)
     readonly property bool portraits: faces.length > 0 || (!cast.length && credits.length > 0)
     readonly property var person: coordinator.person || ({})
-    readonly property var album: coordinator.album || ({})
-    readonly property bool confirmedAlbum: !!(album.title && album.artist && album.query)
-    property bool albumRequested: false
     readonly property bool anime: !!coordinator.anime
-    readonly property bool scanning: coordinator.visual.status === "loading" || !!person.loading || !!album.loading
+    readonly property bool scanning: coordinator.visual.status === "loading" || !!person.loading
     readonly property bool canScan: !!coordinator.catalogueId && !String(coordinator.catalogueId).startsWith("tmdb:tv:")
     readonly property var segments: coordinator.knowledge.segments || []
     readonly property bool showTimeline: segments.length > 0 && (timelineSelected || (!hasCast && !notes.length))
@@ -61,9 +55,7 @@ FocusScope {
         return source
     }
     readonly property bool hasMusic: !!song.title
-    readonly property bool library: vinylAvailable && !!albumQuery
-    readonly property bool header: hasCast || notes.length > 0 || canScan || segments.length > 0
-    onPeopleChanged: first = 0
+    onPeopleChanged: if (first >= people.length) first = 0
     onWidthChanged: first = 0
     onShowNotesChanged: scroll.contentY = 0
     onShowTimelineChanged: scroll.contentY = 0
@@ -96,14 +88,12 @@ FocusScope {
     signal seekRequested(real seconds)
     signal dismiss()
     signal openVinyl(var target)
-    signal matchLibrary(string query)
     implicitHeight: scroll.y + rows.implicitHeight + 10
 
-    function begin(mpv, mediaId, meta, stream, title) {
+    function begin(mpv, mediaId, meta, stream) {
         panel.titleId = mediaId
-        albumRequested = false
+        playback = mpv
         setCatalogue(meta)
-        panel.albumQuery = title || meta?.name || ""
         coordinator.begin(mpv, mediaId, meta || ({}), stream,
                           typeof VinylLocalSource === "undefined" ? null : VinylLocalSource, panel.profileScope)
         closeButton.forceActiveFocus(Qt.PopupFocusReason)
@@ -112,7 +102,6 @@ FocusScope {
         setCatalogue(meta)
         coordinator.updateMetadata(meta || ({}))
     }
-    function compareAlbum(query) { coordinator.identifyMusic(query) }
     function goToVinyl() {
         // Own a plain record before dismissing the loader and its native coordinator.
         const target = JSON.parse(JSON.stringify(coordinator.vinylTarget()))
@@ -139,17 +128,10 @@ FocusScope {
         objectName: "theatreSceneCoordinator"
         onEnded: panel.dismiss()
     }
-    Dialogs.FileDialog {
-        id: chooseFiles
-        title: qsTr("Choose music")
-        fileMode: Dialogs.FileDialog.OpenFiles
-        nameFilters: [qsTr("Audio files (*.mp3 *.flac *.m4a *.wav *.ogg *.opus *.aac *.aiff *.aif *.wma *.ape *.alac *.m4b)")]
-        onAccepted: coordinator.compareFiles(selectedFiles)
-    }
     Rectangle {
         anchors.fill: parent
         radius: 18
-        color: panel.glass ? "#97081019" : "#f0191d24"
+        color: panel.glass ? "#c20b131e" : "#fa111923"
         border.color: "#12ffffff"
         MouseArea { anchors.fill: parent; hoverEnabled: true }
     }
@@ -168,8 +150,11 @@ FocusScope {
         property string label: ""
         property bool selected: false
         signal activated()
-        width: label ? caption.implicitWidth + (glyph ? 32 : 8) : 34
-        height: 36
+        property string tabIcon: ""
+        readonly property bool tab: !!tabIcon
+        width: tab ? Math.min((panel.width - 64) / 3, caption.implicitWidth + 43) : 32
+        focusOnPointer: false
+        height: 32
         focusRadius: 10
         opacity: enabled ? 1 : 0.4
         onTriggered: activated()
@@ -177,53 +162,53 @@ FocusScope {
         Rectangle {
             anchors.fill: parent
             radius: control.focusRadius
-            color: control.hovered ? "#18ffffff" : "transparent"
+            color: control.selected ? "#30f0c44a" : control.hovered ? "#18ffffff" : "transparent"
         }
         Row {
             anchors.centerIn: parent
-            spacing: 5
+            spacing: 6
+            TabLineIcon {
+                visible: control.tab
+                width: 16; height: 16
+                anchors.verticalCenter: parent.verticalCenter
+                source: control.tab ? Qt.resolvedUrl("../assets/icons/" + control.tabIcon + ".svg") : ""
+                ink: control.selected ? theme.gold : control.hovered ? theme.ink : theme.inkDim
+            }
             PlayerIcon {
-                width: 18; height: 18
+                width: 19; height: 19
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !!control.glyph
                 kind: control.glyph || "scene"
                 iconSize: 17
-                ink: control.selected ? theme.gold : theme.ink
+                ink: control.hovered ? theme.gold : theme.inkDim
             }
             Copy {
                 id: caption
-                visible: !!text
+                visible: control.tab && control.width >= implicitWidth + 31
                 text: control.label
-                font.pixelSize: control.glyph ? 13 : 15
+                font.pixelSize: 13
                 font.weight: Font.DemiBold
-                color: control.selected || control.hovered ? theme.ink : theme.inkDim
+                color: control.selected ? theme.gold : control.hovered ? theme.ink : theme.inkDim
             }
-        }
-        Rectangle {
-            visible: control.selected && !control.glyph
-            width: 22; height: 2; radius: 1
-            x: 4; y: parent.height - 2
-            color: theme.gold
         }
     }
 
     Row {
         id: tabs
-        x: 14; y: 8
-        spacing: panel.width < 355 ? 4 : 10
-        visible: panel.header
+        x: 12; y: 11
+        spacing: 3
         Action {
             objectName: "scenePeopleTab"
-            visible: panel.hasCast
-            label: panel.showPerson ? qsTr("Cast") : panel.anime ? qsTr("Characters")
-                 : panel.faces.length ? qsTr("Likely on screen") : panel.cast.length ? qsTr("On screen") : qsTr("Cast")
-            glyph: panel.showPerson ? "chevronLeft" : ""
+            visible: panel.hasCast || panel.scanning || (!panel.notes.length && !panel.segments.length)
+            tabIcon: panel.showPerson ? "lucide/chevron-left" : "watch-party"
+            label: panel.anime ? qsTr("Characters") : qsTr("Cast")
             selected: !panel.showNotes && !panel.showTimeline
             onActivated: panel.selectView("cast")
         }
         Action {
             objectName: "sceneFactsTab"
             visible: panel.notes.length > 0
+            tabIcon: "lucide/info"
             label: panel.notes.some(note => note.scope === "scene") ? qsTr("Trivia") : qsTr("Details")
             selected: panel.showNotes
             onActivated: panel.selectView("facts")
@@ -231,50 +216,16 @@ FocusScope {
         Action {
             objectName: "sceneTimelineTab"
             visible: panel.segments.length > 0
-            glyph: panel.hasCast || panel.notes.length ? "episodes" : ""
-            label: glyph ? "" : qsTr("Chapters")
-            accessibleName: qsTr("Chapters")
+            tabIcon: "lucide/list-video"
+            label: qsTr("Chapters")
             selected: panel.showTimeline
             onActivated: panel.selectView("timeline")
-        }
-    }
-    Row {
-        id: tools
-        anchors.right: closeButton.left
-        y: 8
-        Action {
-            objectName: "sceneMatchCast"
-            visible: panel.canScan && !panel.cast.length && !panel.credits.length
-            glyph: "search"
-            label: !panel.hasCast && panel.width > 320 ? accessibleName : ""
-            accessibleName: panel.anime ? qsTr("Characters") : qsTr("Identify cast")
-            enabled: !panel.scanning
-            onActivated: {
-                panel.selectView("cast")
-                coordinator.identifyCast()
-            }
-        }
-        Action {
-            objectName: "scenePrevious"
-            visible: strip.visible && panel.people.length > panel.pageSize
-            enabled: panel.first > 0
-            glyph: "chevronLeft"
-            accessibleName: qsTr("Previous cast")
-            onActivated: panel.first = Math.max(0, panel.first - panel.pageSize)
-        }
-        Action {
-            objectName: "sceneNext"
-            visible: strip.visible && panel.people.length > panel.pageSize
-            enabled: panel.first + panel.pageSize < panel.people.length
-            glyph: "chevronRight"
-            accessibleName: qsTr("Next cast")
-            onActivated: panel.first += panel.pageSize
         }
     }
     Action {
         id: closeButton
         objectName: "closeSceneDetails"
-        x: panel.width - width - 9; y: 8
+        x: panel.width - width - 9; y: 11
         z: 2
         glyph: "cancel"
         accessibleName: qsTr("Close scene details")
@@ -299,7 +250,7 @@ FocusScope {
 
     Flickable {
         id: scroll
-        y: panel.header ? 54 : 8
+        y: 55
         width: panel.width
         height: Math.max(0, panel.height - y - 10)
         contentWidth: width
@@ -313,6 +264,54 @@ FocusScope {
             width: Math.max(0, scroll.width - 32)
             spacing: 8
 
+            Item {
+                width: rows.width
+                height: 30
+                visible: !panel.showNotes && !panel.showTimeline && !panel.showPerson
+                         && (panel.cast.length > 0 || tools.width > 0 || !panel.hasCast)
+                Copy {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, tools.x - 4)
+                    text: panel.faces.length ? qsTr("Likely on screen") : panel.cast.length ? qsTr("On screen")
+                        : panel.people.length > panel.pageSize ? qsTr("%1 of %2")
+                            .arg(Math.floor(panel.first / panel.pageSize) + 1).arg(Math.ceil(panel.people.length / panel.pageSize))
+                        : panel.hasCast ? qsTr("Featured")
+                                        : qsTr("Scene details")
+                    font.family: panel.cast.length ? theme.display : theme.hud
+                    font.pixelSize: panel.cast.length ? 20 : 13
+                    font.weight: Font.DemiBold
+                }
+                Row {
+                    id: tools
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    Action {
+                        objectName: "sceneMatchCast"
+                        visible: panel.canScan && !panel.cast.length && !panel.credits[0]?.displayOnly
+                                 && !(panel.anime && panel.hasCast)
+                        glyph: "Focus"
+                        accessibleName: panel.anime ? qsTr("Characters") : qsTr("Identify cast")
+                        enabled: !panel.scanning
+                        onActivated: coordinator.identifyCast()
+                    }
+                    Action {
+                        objectName: "scenePrevious"
+                        visible: panel.people.length > panel.pageSize
+                        enabled: panel.first > 0
+                        glyph: "chevronLeft"
+                        accessibleName: qsTr("Previous cast")
+                        onActivated: panel.first = Math.max(0, panel.first - panel.pageSize)
+                    }
+                    Action {
+                        objectName: "sceneNext"
+                        visible: panel.people.length > panel.pageSize
+                        enabled: panel.first + panel.pageSize < panel.people.length
+                        glyph: "chevronRight"
+                        accessibleName: qsTr("Next cast")
+                        onActivated: panel.first += panel.pageSize
+                    }
+                }
+            }
             Row {
                 id: strip
                 width: rows.width
@@ -326,7 +325,7 @@ FocusScope {
                         readonly property bool single: listing.count === 1
                         readonly property string role: modelData.character || modelData.role || ""
                         width: single ? strip.width : (strip.width + strip.spacing) / Math.max(1, listing.count) - strip.spacing
-                        height: single ? 76 : panel.compact ? 108 : 142
+                        height: single ? 82 : panel.compact ? 112 : 160
                         KeyboardAction {
                             id: profileAction
                             objectName: "sceneProfile_" + (credit.modelData.id || "")
@@ -358,6 +357,7 @@ FocusScope {
                             }
                             Image {
                                 id: photo
+                                objectName: "scenePortrait_" + (credit.modelData.id || "")
                                 anchors.fill: parent
                                 source: panel.portrait(credit.modelData)
                                 sourceSize: Qt.size(248, 320)
@@ -365,22 +365,20 @@ FocusScope {
                                 fillMode: Image.PreserveAspectCrop
                                 verticalAlignment: Image.AlignTop
                             }
-                            Copy {
+                            TabLineIcon {
                                 visible: photo.status !== Image.Ready
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 y: ((credit.single ? parent.height : parent.height - 43) - height) / 2
-                                font.family: theme.display
-                                font.pixelSize: credit.single ? 26 : 30
-                                color: "#c5ffffff"
-                                text: String(credit.modelData.name || "").trim().split(/\s+/)
-                                    .filter((s,i,a) => !i || i === a.length - 1).map(s => s.charAt(0)).join("")
+                                width: 30; height: 30
+                                source: Qt.resolvedUrl("../assets/icons/tabs/artists.svg")
+                                ink: "#7795aec6"
                             }
                             Rectangle {
                                 anchors.fill: parent
                                 visible: !credit.single && photo.status === Image.Ready
                                 gradient: Gradient {
                                     GradientStop { position: 0.23; color: "transparent" }
-                                    GradientStop { position: 0.74; color: "#a603080f" }
+                                    GradientStop { position: 0.74; color: "#c103080f" }
                                     GradientStop { position: 1; color: "#f003080f" }
                                 }
                             }
@@ -401,7 +399,7 @@ FocusScope {
                                 width: parent.width
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
-                                font.pixelSize: credit.single ? 18 : 13
+                                font.pixelSize: credit.single ? 18 : 14
                                 font.weight: Font.DemiBold
                                 text: credit.modelData.name || ""
                             }
@@ -411,7 +409,7 @@ FocusScope {
                                 font.pixelSize: credit.single ? 14 : 11
                                 maximumLineCount: 2
                                 wrapMode: Text.Wrap
-                                color: theme.inkDim
+                                color: "#f5d985"
                                 text: credit.role
                             }
                         }
@@ -507,7 +505,7 @@ FocusScope {
                 }
                 Action {
                     visible: !!panel.person.sourceUrl
-                    glyph: "scene"
+                    tabIcon: "lucide/info"
                     label: panel.person.source || ""
                     onActivated: Qt.openUrlExternally(panel.person.sourceUrl)
                 }
@@ -522,19 +520,31 @@ FocusScope {
                         objectName: "sceneMarker_" + marker.modelData.startMs
                         required property var modelData
                         width: rows.width
-                        height: 38
+                        readonly property real now: (panel.playback?.position || 0) * 1000
+                        readonly property bool current: now >= modelData.startMs && now < modelData.endMs
+                        height: 42
+                        focusOnPointer: false
                         accessibleName: marker.modelData.title + " " + stamp.text
                         onTriggered: panel.seekRequested(marker.modelData.startMs / 1000)
                         Rectangle {
                             anchors.fill: parent
                             radius: 9
-                            color: marker.hovered ? "#1cffffff" : "transparent"
+                            color: marker.current ? "#20f0c44a" : marker.hovered ? "#1cffffff" : "transparent"
+                        }
+                        PlayerIcon {
+                            x: 7
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22; height: 22
+                            iconSize: 15
+                            kind: marker.current ? "audioLines" : "play"
+                            ink: marker.current ? theme.gold : theme.inkDim
                         }
                         Copy {
-                            x: 6
+                            x: 38
                             anchors.verticalCenter: parent.verticalCenter
                             text: marker.modelData.title
-                            width: Math.max(0, stamp.x - 16)
+                            color: marker.current ? theme.gold : theme.ink
+                            width: Math.max(0, stamp.x - x - 8)
                             font.weight: Font.DemiBold
                         }
                         Copy {
@@ -542,7 +552,7 @@ FocusScope {
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            color: marker.interactionActive ? theme.gold : theme.inkDim
+                            color: marker.current || marker.interactionActive ? theme.gold : theme.inkDim
                             text: panel.timeLabel(marker.modelData.startMs)
                         }
                     }
@@ -559,33 +569,60 @@ FocusScope {
                         required property var modelData
                         required property int index
                         width: rows.width
-                        spacing: 3
+                        spacing: 5
+                        readonly property string raw: modelData.text || ""
                         readonly property bool scene: modelData.scope === "scene"
-                        readonly property var parts: scene ? [modelData.text] : modelData.text.split(" · ")
+                        readonly property var prefix: scene ? null : raw.match(/^((?:Episode )?(?:Directed|Written|directed|written) by) /)
+                        readonly property int split: scene ? -1 : raw.indexOf(" · ")
+                        readonly property string heading: prefix ? prefix[1] : split > 0 ? raw.slice(0, split) : ""
+                        readonly property string value: prefix ? raw.slice(prefix[0].length) : split > 0 ? raw.slice(split + 3) : raw
+                        readonly property bool award: /awards/i.test(heading)
+                        readonly property bool lead: scene || /direct/i.test(heading)
+                        readonly property string icon: award ? "star" : /writ/i.test(heading) ? "lucide/book-open"
+                            : /direct/i.test(heading) ? "lucide/camera" : /runtime|release|date|debut/i.test(heading) ? "tracker-history"
+                            : /country|location/i.test(heading) ? "lucide/languages" : scene ? "lucide/message-circle" : "tabs/movies"
+                        Rectangle {
+                            visible: note.index > 0
+                            width: parent.width; height: 1
+                            color: "#16ffffff"
+                        }
                         Item {
                             width: parent.width
-                            height: Math.max(key.height, value.height)
-                            Copy {
-                                id: key
-                                visible: note.parts.length > 1
-                                width: visible ? parent.width * 0.43 : 0
-                                text: visible ? note.parts[0] : ""
-                                color: theme.inkDim
-                                wrapMode: Text.Wrap
+                            height: copyBlock.height + 4
+                            TabLineIcon {
+                                x: 3; y: 3
+                                width: 18; height: 18
+                                source: Qt.resolvedUrl("../assets/icons/" + note.icon + ".svg")
+                                ink: note.award || note.lead ? theme.gold : "#aec9de"
                             }
-                            Copy {
-                                id: value
-                                x: key.visible ? key.width + 8 : 0
+                            Column {
+                                id: copyBlock
+                                x: 34; y: 2
                                 width: parent.width - x
-                                wrapMode: Text.Wrap
-                                font.family: note.scene ? theme.display : theme.hud
-                                font.pixelSize: note.scene ? 17 : 13
-                                horizontalAlignment: key.visible ? Text.AlignRight : Text.AlignLeft
-                                text: key.visible ? note.parts.slice(1).join(" · ") : note.modelData.text
+                                spacing: 3
+                                Copy {
+                                    visible: !!text
+                                    text: note.heading.replace(/^Catalogue runtime$/, qsTr("Runtime")).toUpperCase()
+                                    color: note.award || note.lead ? theme.gold : "#aec9de"
+                                    font.pixelSize: 10
+                                    font.letterSpacing: 1.25
+                                    font.weight: Font.DemiBold
+                                }
+                                Copy {
+                                    width: parent.width
+                                    wrapMode: Text.Wrap
+                                    font.family: note.lead ? theme.display : theme.hud
+                                    font.pixelSize: note.lead ? 20 : 14
+                                    font.weight: note.lead ? Font.DemiBold : Font.Medium
+                                    text: /release|date|debut/i.test(note.heading) && /^\d{4}-\d{2}-\d{2}$/.test(note.value)
+                                        ? Qt.formatDate(Date.fromLocaleDateString(Qt.locale("en_US"), note.value, "yyyy-MM-dd"), "d MMM yyyy")
+                                        : note.value
+                                }
                             }
                         }
                         Copy {
-                            width: parent.width
+                            x: 34
+                            width: parent.width - x
                             visible: !!text && panel.notes[note.index + 1]?.source !== text
                             font.pixelSize: 11
                             text: note.modelData.source || ""
@@ -594,157 +631,53 @@ FocusScope {
                     }
                 }
             }
-
-            Rectangle {
-                width: rows.width
-                visible: strip.visible || panel.showNotes || panel.showPerson || panel.showTimeline
-                height: 1
-                color: "#25ffffff"
-            }
-            Item {
+            KeyboardAction {
                 id: music
-                width: rows.width - (panel.header ? 0 : 36)
-                height: 46
-                readonly property bool launch: panel.hasMusic && panel.vinylAvailable
-                Action {
-                    id: openTrack
-                    objectName: "sceneOpenVinyl"
-                    width: files.x - 4
-                    height: parent.height
-                    visible: music.launch
-                    accessibleName: coordinator.music.track?.vinylId ? qsTr("Open in Vinyl") : qsTr("Find in Vinyl")
-                    onActivated: panel.goToVinyl()
-                }
-                Action {
-                    id: matchTrack
-                    objectName: "sceneMatchMusic"
-                    width: files.x - 4
-                    height: parent.height
-                    visible: !panel.hasMusic && panel.library
-                    enabled: !panel.comparing
-                    accessibleName: panel.retryMatch ? qsTr("Retry music identification in local library")
-                                                     : qsTr("Identify music in local library")
-                    onActivated: panel.matchLibrary(panel.albumQuery)
-                }
-                // A record turns during comparison and settles into the matched song.
+                objectName: "sceneOpenVinyl"
+                visible: panel.hasMusic && !panel.showTimeline && !panel.showPerson
+                enabled: panel.vinylAvailable
+                focusOnPointer: false
+                width: rows.width
+                height: 54
+                accessibleName: panel.song.title || ""
+                onTriggered: panel.goToVinyl()
                 Rectangle {
-                    id: record
-                    x: 2
+                    anchors.fill: parent
+                    radius: 12
+                    color: music.hovered ? "#24ffffff" : "#12ffffff"
+                }
+                TabLineIcon {
+                    x: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 40; height: 40; radius: 20
-                    border.color: "#30ffffff"
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: "#11131a" }
-                        GradientStop { position: 0.32; color: "#434954" }
-                        GradientStop { position: 0.55; color: "#090c12" }
-                        GradientStop { position: 1; color: "#222730" }
-                    }
-                    Repeater {
-                        model: 4
-                        Rectangle {
-                            required property int index
-                            anchors.centerIn: parent
-                            width: 21 + index * 5; height: width; radius: width / 2
-                            color: "transparent"; border.color: "#21ffffff"
-                        }
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 16; height: 16; radius: 8
-                        color: panel.hasMusic || panel.comparing ? theme.gold : theme.inkDim
-                        Rectangle { anchors.centerIn: parent; width: 4; height: 4; radius: 2; color: "#12151a" }
-                    }
-                    RotationAnimation on rotation {
-                        running: panel.comparing
-                        loops: Animation.Infinite
-                        from: 0; to: 360; duration: 850
-                    }
+                    width: 22; height: 22
+                    source: Qt.resolvedUrl("../assets/icons/music.svg")
+                    ink: theme.gold
                 }
                 Column {
-                    x: 54; width: Math.max(0, files.x - x - 32)
+                    x: 46; width: Math.max(0, parent.width - x - 36)
                     anchors.verticalCenter: parent.verticalCenter
                     Copy {
                         objectName: "sceneTrack"
                         width: parent.width
                         font.weight: Font.DemiBold
                         font.pixelSize: 15
-                        text: panel.song.title || (panel.library ? qsTr("Identify music") : qsTr("Music"))
+                        text: panel.song.title || ""
                     }
                     Copy {
                         width: parent.width
                         visible: !!text
                         font.pixelSize: 12
                         color: theme.inkDim
-                        text: matchTrack.visible ? qsTr("Local library")
-                                                 : [panel.song.artist, panel.musicSource].filter(Boolean).join("  ·  ")
+                        text: [panel.song.artist, panel.musicSource].filter(Boolean).join("  ·  ")
                     }
                 }
                 PlayerIcon {
-                    anchors.right: files.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 34; height: 34
-                    visible: music.launch || matchTrack.visible
-                    kind: music.launch ? "chevronRight" : panel.retryMatch ? "retry" : "audioLines"
-                    ink: openTrack.hovered || matchTrack.hovered ? theme.gold : theme.ink
-                }
-                Action {
-                    id: files
-                    objectName: "sceneChooseMusic"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    enabled: !panel.comparing
-                    glyph: "folder"
-                    accessibleName: qsTr("Choose music")
-                    onActivated: chooseFiles.open()
-                }
-            }
-            Action {
-                id: soundtrack
-                objectName: "sceneSoundtrack"
-                width: rows.width
-                height: panel.album.title ? 50 : 34
-                visible: panel.vinylAvailable && String(coordinator.catalogueId).startsWith("tt")
-                enabled: !panel.album.loading
-                accessibleName: panel.confirmedAlbum ? qsTr("Find soundtrack album in Vinyl") : qsTr("Find soundtrack album")
-                onActivated: {
-                    if (panel.confirmedAlbum) {
-                        panel.openVinyl({query: panel.album.query})
-                    } else {
-                        panel.albumRequested = true
-                        coordinator.discoverAlbum()
-                    }
-                }
-                PlayerIcon {
-                    width: 36; height: 34
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: 4
-                    kind: "audioLines"
-                    ink: soundtrack.hovered ? theme.gold : theme.inkDim
-                }
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: 54
-                    width: Math.max(0, parent.width - x - 34)
-                    Copy {
-                        width: parent.width
-                        color: panel.album.title ? theme.ink : theme.inkDim
-                        text: panel.album.title || qsTr("Soundtrack album")
-                        font.weight: Font.DemiBold
-                    }
-                    Copy {
-                        visible: !!panel.album.title
-                        width: parent.width
-                        font.pixelSize: 11
-                        color: theme.inkDim
-                        text: [qsTr("Soundtrack"), panel.album.artist, panel.album.source].filter(Boolean).join("  ·  ")
-                    }
-                }
-                PlayerIcon {
                     width: 34; height: 34
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    kind: panel.confirmedAlbum ? "chevronRight" : panel.albumRequested && !panel.album.loading ? "retry" : "search"
-                    ink: theme.inkDim
+                    visible: music.enabled
+                    kind: "chevronRight"
+                    ink: music.hovered ? theme.gold : theme.ink
                 }
             }
         }

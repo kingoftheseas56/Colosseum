@@ -121,6 +121,37 @@ private slots:
         QCOMPARE(network.requests.size(), 6);
     }
 
+    void publicMoviePortraits()
+    {
+        qunsetenv("COLOSSEUM_TMDB_READ_TOKEN");
+        Network network;
+        SceneCredits credits(network);
+        QSignalSpy spy(&credits, &SceneCredits::finished);
+        auto info = movie;
+        info.insert("cast", QStringList{"Private local name"});
+        credits.load("tt1234567", info);
+        QCOMPARE(network.requests.last().path(), "/meta/movie/tt1234567.json");
+        network.current->finish("{\"meta\":{\"id\":\"tt0000000\",\"type\":\"movie\",\"cast\":[\"A\"]}}");
+        QCOMPARE(network.requests.size(), 1);
+        QVERIFY(spy.takeLast().first().toList().isEmpty());
+        credits.load("tt1234567", info);
+        network.current->finish("{\"meta\":{\"id\":\"tt1234567\",\"type\":\"movie\",\"cast\":[\"A\",\"B\",\"C\"]}}");
+        QCOMPARE(network.requests.last().query(), "q=A");
+        network.current->finish(regular);
+        QCOMPARE(network.requests.last().query(), "q=B");
+        network.current->finish("[{\"person\":{\"id\":2,\"name\":\"B\",\"image\":{\"medium\":\"https://static.tvmaze.com/uploads/images/medium_portrait/0/12.jpg\"}}},{\"person\":{\"id\":4,\"name\":\"B\"}}]");
+        network.current->finish(regular);
+        const auto result = spy.last().first().toList();
+        QCOMPARE(result.size(), 3);
+        QCOMPARE(result.first().toMap().value("id").toString(), "tvmaze:1");
+        QVERIFY(result.first().toMap().value("displayOnly").toBool());
+        QVERIFY(!result[1].toMap().contains("portrait"));
+        QVERIFY(!result[2].toMap().contains("portrait"));
+        credits.load("tt1234567", info);
+        QCOMPARE(network.requests.size(), 5);
+        QCOMPARE(spy.last().first().toList(), result);
+    }
+
     void movieLookupAndValidation()
     {
         Network network;

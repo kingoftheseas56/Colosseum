@@ -7233,14 +7233,6 @@ Item {
                               && typeof Sessions !== "undefined"
                               && Sessions.get(Sessions.activeId)?.contentKind === "movie")
                 })
-                item.matchLibrary.connect(function(query) {
-                    // The album projection is normally populated by VinylLiveSession.
-                    // On a cold Theatre launch it has not been created yet.
-                    if (!root.playbackHost?.vinylWorld && typeof Collection !== "undefined"
-                            && typeof VinylLocalSource !== "undefined")
-                        VinylLocalSource.setAlbums(Collection.items("Vinyl") || [])
-                    if (sceneLoader.item) sceneLoader.item.compareAlbum(query)
-                })
                 item.dismiss.connect(function() {
                     root.closeMenus()
                     root.wakeChrome()
@@ -7255,8 +7247,7 @@ Item {
                     if (root.sceneOpen && root.fileReady && seconds >= 0 && seconds < mpv.duration)
                         root.seekTo(seconds)
                 })
-                item.begin(mpv, root.mediaId, metadata(), verified,
-                           EpisodeBrowser.showTitleFrom(root.mediaTitle))
+                item.begin(mpv, root.mediaId, metadata(), verified)
                 loadSegments()
             }
         }
@@ -7482,34 +7473,6 @@ Item {
                         height: seekBar.hovered || root.seeking ? 5 : 3
                         radius: height / 2
                         color: root.cinemaHud ? theme.ink : theme.gold
-                    }
-                    Repeater {
-                        model: root.skipSegments
-                        Rectangle {
-                            required property var modelData
-                            visible: mpv.duration > 0
-                            x: seekBar.width * root.clamp(modelData.startSec / mpv.duration, 0, 1)
-                            width: Math.max(2, seekBar.width * root.clamp((modelData.endSec - modelData.startSec) / mpv.duration, 0, 1))
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: seekBar.hovered || root.seeking ? 5 : 3
-                            radius: 2
-                            color: Qt.rgba(1, 1, 1, 0.34)
-                        }
-                    }
-                    Repeater {
-                        // Jellyfin-style chapter marks: a notch at each chapter start (F4's
-                        // mpv.chapters data), slightly taller than the bar so it reads at rest.
-                        model: mpv.chapters
-                        Rectangle {
-                            required property var modelData
-                            visible: mpv.duration > 0 && (modelData.startSec || 0) > 1
-                            x: seekBar.width * root.clamp((modelData.startSec || 0) / mpv.duration, 0, 1) - width / 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 2
-                            height: seekBar.hovered || root.seeking ? 8 : 5
-                            radius: 1
-                            color: Qt.rgba(1, 1, 1, 0.55)
-                        }
                     }
                     Rectangle {
                         x: parent.width * root.seekFraction() - width / 2
