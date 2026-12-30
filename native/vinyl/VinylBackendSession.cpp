@@ -7,6 +7,7 @@
 #include "VinylListenEventLedger.h"
 #include "FeedbackTastePersistence.h"
 #include "VinylRecommendationIdentity.h"
+#include "VinylPlaybackRecording.h"
 #include "VinylPlaylist.h"
 #ifdef Q_OS_ANDROID
 #include "player/androidmedia3item.h"
@@ -1410,9 +1411,22 @@ QVariant VinylBackendSession::recordingTimeOffsetMs() const {
     // Direct local timed text describes this local file's clock. A resolved
     // catalogue recording is aligned only for explicitly identified album audio.
     if(m_sourceKind=="local"&&track.contains("lyrics"))return qint64(0);
+    const double expectedDuration=row.value("seconds").toDouble();
+    // Resolved album files have already passed the queue and decoder checks.
+    // Require the player's measured length here: m_duration can still be the catalogue estimate.
+    const double measured=m_player?m_player->duration():0;
+    if(expectedDuration>0&&measured>0&&std::abs(measured-expectedDuration)<=2.0
+        &&m_audioResource.value("trackId")==row.value("trackId")
+        &&!track.value("id").toString().startsWith("ytm:video:")) {
+        if(m_sourceKind=="torrent"||m_sourceKind=="http")return qint64(0);
+        // An album row may describe the video while the resolver plays its paired audio.
+        const auto audio=track.value("audioVideoId").toString();
+        if(m_sourceKind=="youtube"&&isPlaybackVideoId(audio)
+            &&audio!=track.value("videoId").toString()&&m_audioResource.value("videoId")==audio)
+            return qint64(0);
+    }
     if(m_sourceKind=="youtube"&&track.value("videoType")=="MUSIC_VIDEO_TYPE_ATV"
-        &&m_duration>0&&row.value("seconds").toDouble()>0
-        &&std::abs(m_duration-row.value("seconds").toDouble())<=2.0)return qint64(0);
+        &&m_duration>0&&expectedDuration>0&&std::abs(m_duration-expectedDuration)<=2.0)return qint64(0);
     return {};
 }
 QVariantMap VinylBackendSession::listeningIdentity() const {

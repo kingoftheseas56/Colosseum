@@ -33,6 +33,8 @@ TestCase {
             property var calls: []
             property string torrentUrl: "http://127.0.0.1:1/unreachable-audio.mp3"
             property string fallbackUrl: ""
+            property string audioProvider: "torrent"
+            property string audioId: ""
             signal completed(string lane,int requestId,var data,string error)
             signal profileLeaving()
             signal profileEntered()
@@ -47,7 +49,8 @@ TestCase {
                 Qt.callLater(function(){
                     completed(lane,id,{trackId:value,
                         url:operation==="resolve" ? torrentUrl : (fallbackUrl || test.wave),
-                        provider:operation==="resolve" ? "torrent" : "youtube",qualityLabel:"Contract audio"},"");
+                        provider:operation==="resolve" ? audioProvider : "youtube",
+                        videoId:audioId,qualityLabel:"Contract audio"},"");
                 });
                 return id;
             }
@@ -64,6 +67,46 @@ TestCase {
         session.shownEdition=session.normalize({id:"remote-album",browseId:"remote-album",origin:"youtube-music",title:"Album",artists:["Artist"],tracks:[{id:"remote-track",videoId:"abcdefghijk",title:"Song",artists:["Artist"],seconds:2,available:true}]});
     }
     function cleanup(){session.destroy();wait(0);source.destroy();wait(0);}
+    function test_albumAudioLyricClock_data() {
+        return [
+            {tag:"lossless",provider:"torrent",id:"",seconds:2,timed:true},
+            {tag:"paired-audio",provider:"youtube",id:"abcdefghijl",seconds:2,timed:true},
+            {tag:"video-clock",provider:"youtube",id:"abcdefghijk",seconds:2,timed:false},
+            {tag:"wrong-duration",provider:"youtube",id:"abcdefghijl",seconds:9,timed:false}
+        ];
+    }
+    function test_albumAudioLyricClock(data) {
+        source.audioProvider=data.provider;
+        source.audioId=data.id;
+        source.torrentUrl=wave;
+        session.shownEdition=session.normalize({id:"remote-album",browseId:"remote-album",
+            origin:"youtube-music",title:"Album",artists:["Artist"],tracks:[{
+                id:"remote-track",videoId:"abcdefghijk",videoType:"MUSIC_VIDEO_TYPE_OMV",
+                audioVideoId:"abcdefghijl",title:"Song",artists:["Artist"],seconds:data.seconds,available:true
+            }]});
+        session.playTrack(0);
+        session.paused=true;
+        tryVerify(function(){return session.loaded;},15000);
+        compare(session.sourceKind,data.provider);
+        // Supply two cues offline, keeping the native clock and position bindings intact.
+        const service=findChild(session,"vinylLyricsService");
+        service.context=Object.assign({},session.playingLyricsContext,{
+            embeddedLyrics:[{text:"First cue",time:0},{text:"Second cue",time:1}]
+        });
+        compare(session.lyricsStatus,"line_synced");
+        compare(session.timedLyrics,data.timed);
+        if(!data.timed) {
+            compare(session.currentLineIndex,-1);
+            compare(session.lyrics[1].time,undefined);
+            return;
+        }
+        compare(session.currentLineIndex,0);
+        compare(session.lyrics[1].time,1);
+        session.seek(1.25);
+        tryCompare(session,"currentLineIndex",1);
+        session.seek(0.25);
+        tryCompare(session,"currentLineIndex",0);
+    }
     function test_tagsAreCheckedAgainstCanonicalQueue_data(){
         return [{tag:"matching",title:"Song",artist:"Artist",album:"Album",expected:"torrent"},
             {tag:"wrong-title",title:"Another Song",artist:"Artist",album:"Album",expected:"youtube"},
