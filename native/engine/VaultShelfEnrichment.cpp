@@ -58,6 +58,12 @@ struct Result {
     QString localPoster;
 };
 
+bool onlyConfirmsPlayback(const FileRow& before, const FileRow& after)
+{
+    return after.kind == QLatin1String("video") && before.admissionVerdict.isEmpty()
+        && after.admissionVerdict == QLatin1String("Admitted") && before.coverRef == after.coverRef;
+}
+
 bool merge(FileRow& current, const Result& result)
 {
     if (!sameFile(current, result.file) || !needsWork(current))
@@ -106,6 +112,9 @@ VaultShelfEnrichment::VaultShelfEnrichment(VaultIndex* index, VaultConfig* confi
     m_timer.setSingleShot(true);
     m_timer.setInterval(180);
     connect(&m_timer, &QTimer::timeout, this, &VaultShelfEnrichment::runBatch);
+    m_announceTimer.setSingleShot(true);
+    m_announceTimer.setInterval(60000);
+    connect(&m_announceTimer, &QTimer::timeout, m_index, &VaultIndex::announceChanges);
     connect(index, &VaultIndex::personalPathsPrepared, this, [this](bool success) {
         if (success) refresh();
     });
@@ -135,7 +144,18 @@ void VaultShelfEnrichment::pause()
 void VaultShelfEnrichment::stop()
 {
     m_stopped = true;
+    m_announceTimer.stop();
     pause();
+}
+
+void VaultShelfEnrichment::finishIfIdle()
+{
+    if (busy() || m_stopped) return;
+    if (m_announceTimer.isActive()) {
+        m_announceTimer.stop();
+        m_index->announceChanges();
+    }
+    emit drained();
 }
 
 void VaultShelfEnrichment::refresh()
@@ -145,7 +165,7 @@ void VaultShelfEnrichment::refresh()
     enqueue(m_index->rowsForKind(QStringLiteral("book")));
     const auto videos = m_index->rowsForKind(QStringLiteral("video"));
     enqueue(videos);
-    if (!busy()) emit drained();
+    finishIfIdle();
 }
 
 void VaultShelfEnrichment::enqueue(const QList<FileRow>& rows)
@@ -225,7 +245,7 @@ void VaultShelfEnrichment::runBatch()
     }
     if (files.isEmpty()) {
         schedule();
-        if (!busy()) emit drained();
+        finishIfIdle();
         return;
     }
 
@@ -249,12 +269,16 @@ void VaultShelfEnrichment::runBatch()
             QList<FileRow> updates;
             QList<FileRow> missingPosters;
             QStringList readyGroups;
+            bool quiet = true;
             for (const auto& result : results) {
                 auto current = m_index->rowForId(result.file.id);
                 if (!sameFile(current, result.file) || current.away)
                     continue;
-                if (merge(current, result))
+                const auto before = current;
+                if (merge(current, result)) {
+                    quiet = quiet && onlyConfirmsPlayback(before, current);
                     updates.append(current);
+                }
                 if (current.admissionVerdict == QLatin1String("Admitted")) {
                     if (current.coverRef.isEmpty())
                         missingPosters.append(current);
@@ -262,7 +286,9 @@ void VaultShelfEnrichment::runBatch()
                         readyGroups.append(current.groupKey);
                 }
             }
-            if (updates.isEmpty() || m_index->upsertMany(updates)) {
+            if (quiet ? m_index->upsertManyQuietly(updates) : m_index->upsertMany(updates)) {
+                if (!quiet) m_announceTimer.stop();
+                else if (!updates.isEmpty() && !m_announceTimer.isActive()) m_announceTimer.start();
                 for (const auto& row : missingPosters)
                     m_attempted.insert(row.id, row);
                 if (!readyGroups.isEmpty())
@@ -270,7 +296,7 @@ void VaultShelfEnrichment::runBatch()
             }
         }
         schedule();
-        if (!busy() && !m_stopped) emit drained();
+        finishIfIdle();
     });
     watcher->setFuture(QtConcurrent::run([files = std::move(files), cancel, syntheticRoots,
                                          personal = m_index->personalPaths()] {

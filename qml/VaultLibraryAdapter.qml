@@ -19,6 +19,7 @@ QtObject {
             ++projectionGeneration
             projectionBuild = null
             metadataTimer.stop()
+            catchUpTimer.stop()
             buildTimer.stop()
             scanPreviewTimer.stop()
             shelfArtworkTimer.stop()
@@ -167,6 +168,9 @@ QtObject {
         interval: 16
         onTriggered: adapter.refreshLocal()
     }
+    // Background checks can change the index faster than a full load completes.
+    // Finish the current load, then catch up once instead of starting over.
+    property var catchUpTimer: Timer { interval: 2000; onTriggered: adapter.refreshLocal() }
     property var buildTimer: Timer { interval: 16; onTriggered: adapter.buildNext() }
     property var scanPreviewTimer: Timer { interval: 120; onTriggered: if (!adapter.suspended) adapter.publishScanPreview() }
     property var artworkTimer: Timer { interval: 60; onTriggered: adapter.flushArtwork() }
@@ -210,6 +214,10 @@ QtObject {
         ignoreUnknownSignals: true
         function onChanged() {
             if (adapter.library.shelfRevision !== undefined && adapter.snapshotRevision === adapter.library.shelfRevision) return
+            if (adapter.projectionBuild?.sliced || adapter.catchUpTimer.running) {
+                adapter.needsRefresh = true
+                return
+            }
             adapter.invalidateProjection()
         }
         function onPersonalPathsChanged() {
@@ -275,7 +283,7 @@ QtObject {
     }
     function invalidateProjection() {
         ++projectionGeneration
-        buildTimer.stop(); artworkTimer.stop()
+        catchUpTimer.stop(); buildTimer.stop(); artworkTimer.stop()
         projectionBuild = null; pendingArtwork = ({})
         needsRefresh = true
         if (!suspended) metadataTimer.start()
@@ -285,7 +293,9 @@ QtObject {
                 && (!source || shelfRevision(source) === revision)
     }
     function buildIsCurrent(build) {
-        return projectionBuild === build && sourceIsCurrent(build.source, build.revision, build.generation)
+        // Sliced loads read each group live, so a newer revision only needs a catch-up pass.
+        return projectionBuild === build && sourceIsCurrent(build.source,
+            build.sliced ? shelfRevision(build.source) : build.revision, build.generation)
     }
     function rejectBuild(build) {
         if (projectionBuild === build) { buildTimer.stop(); projectionBuild = null }
@@ -294,7 +304,7 @@ QtObject {
     function refreshLocal() {
         if (suspended) { needsRefresh = true; return }
         needsRefresh = false
-        metadataTimer.stop(); buildTimer.stop(); artworkTimer.stop()
+        metadataTimer.stop(); catchUpTimer.stop(); buildTimer.stop(); artworkTimer.stop()
         pendingArtwork = ({})
         const source = library, revision = shelfRevision(source), generation = ++projectionGeneration
         snapshotRevision = revision ?? -1
@@ -396,10 +406,10 @@ QtObject {
             // Each completed slice is valid for this revision. Carry it across revision bursts.
             // Only the complete projection may remove titles absent from its snapshot.
             if (build.sliced && build.preview && build.local.length >= build.preview) {
-                // A usable first shelf without repeatedly copying every row as the index grows.
+                // Widening steps keep the shelves filling without copying every row each time.
                 if (!buildIsCurrent(build)) { rejectBuild(build); return }
                 publishLocal(Data.deduplicate(build.local.map(Data.copy)).map(joinProgress))
-                build.preview = build.preview < 64 ? 64 : 0
+                build.preview *= 8
             } else if (!build.sliced && scanPreviewPending && build.local.length > build.published) {
                 if (!buildIsCurrent(build)) { rejectBuild(build); return }
                 for (; build.published < build.local.length; ++build.published) {
@@ -440,6 +450,7 @@ QtObject {
         unmatchedItems = build.unmatched; hiddenItems = build.hiddenRows
         publishLocal(build.joined, build.plans)
         indexArtwork()
+        if (needsRefresh) catchUpTimer.start()
         if (pendingProgress) progressTimer.start()
         if (Object.keys(pendingArtwork).length) artworkTimer.start()
         // A cache hit can synchronously invalidate the projection; request only
@@ -518,6 +529,7 @@ QtObject {
         if (suspended && shelfArtworkPlans.length) return
         const shelves = {movies: [], shows: [], books: [], audiobooks: [], audio: [], manga: []}
         const pending = new Set()
+        const titleScans = indexing ? library?.titleScanProgress : null
         const previous = new Map(movies.concat(shows, books, audiobooks).map(row => [row.id, row]))
         for (const plan of shelfArtworkPlans) {
             if (!plan.shelf) {
@@ -541,7 +553,7 @@ QtObject {
                     && shelfArtworkResults.get(old.cover))
                 cover = old.cover
             if (!cover) {
-                if (indexing && library?.titleScanProgress?.[plan.row.seriesKey])
+                if (titleScans?.[plan.row.seriesKey])
                     shelves[plan.shelf].push(plan.row)
                 continue
             }

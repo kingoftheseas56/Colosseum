@@ -107,6 +107,7 @@ private:
 private slots:
     void group_sort_index_is_created_for_fresh_and_existing_schema();
     void publish_and_query_round_trip();
+    void shelves_load_recognised_titles_before_loose_clips();
     void folder_listing_is_natural_order();
     void publish_is_atomic_when_cancelled();
     void publish_rolls_back_after_insert_failure();
@@ -435,6 +436,30 @@ void tst_vault_index::publish_and_query_round_trip()
     QCOMPARE(comicGroups.first().toMap().value(QStringLiteral("groupTitle")).toString(),
              QStringLiteral("Berserk"));
     QCOMPARE(comicGroups.first().toMap().value(QStringLiteral("count")).toInt(), 2);
+}
+
+void tst_vault_index::shelves_load_recognised_titles_before_loose_clips()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    VaultIndex idx(tmp.filePath(QStringLiteral("i.sqlite")));
+    const auto row = [](const QString& name, const QString& kind, const QString& identity = {}) {
+        auto r = mk(name, QStringLiteral("D:/lib/") + name, name, kind, name);
+        r.identityId = identity;
+        return r;
+    };
+    auto rejected = row(QStringLiteral("B rejected match"), QStringLiteral("video"), QStringLiteral("imdb:tt2"));
+    rejected.identitySuppressed = true;
+    QVERIFY(idx.publish({row(QStringLiteral("A album"), QStringLiteral("audio")),
+                         row(QStringLiteral("A clip"), QStringLiteral("video")), rejected,
+                         row(QStringLiteral("A comic"), QStringLiteral("comic")),
+                         row(QStringLiteral("A novel"), QStringLiteral("book")),
+                         row(QStringLiteral("Z film"), QStringLiteral("video"), QStringLiteral("imdb:tt1"))}));
+    QStringList order;
+    for (const auto& key : idx.shelfKeys())
+        order.append(key.toMap().value(QStringLiteral("key")).toString().section(QLatin1Char('/'), -1));
+    QCOMPARE(order, QStringList({QStringLiteral("Z film"), QStringLiteral("A novel"), QStringLiteral("A comic"),
+                                 QStringLiteral("A clip"), QStringLiteral("B rejected match"), QStringLiteral("A album")}));
 }
 
 void tst_vault_index::folder_listing_is_natural_order()

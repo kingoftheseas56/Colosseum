@@ -124,6 +124,9 @@ public:
     // Batch upsert in ONE transaction, emitting changed() ONCE — enrichment writes many
     // rows back without N read-model repaints. Rolls back on any row error.
     bool upsertMany(const QList<FileRow>& rows);
+    // Commits without changed(). The caller must follow with announceChanges().
+    bool upsertManyQuietly(const QList<FileRow>& rows);
+    void announceChanges() { emit changed(); }
 
     struct ScanLocation {
         QString id;
@@ -183,6 +186,8 @@ public:
     // normalization at either write or read side, matching every other rowsForX query here) — 0
     // or 1 rows in practice; returns a list only to match the family's own shape.
     QList<FileRow> rowsForPath(const QString& path) const;
+    // Paths of the indexed videos at any depth below the folder that holds `path`.
+    QStringList videoPathsBeside(const QString& rootPath, const QString& path) const;
     FileRow rowForId(const QString& id) const;
     // (ux uplift S14) In-vault search: every row whose cleaned title, adopted identity title,
     // or real on-disk filename contains `needle` (SQLite LIKE, case-insensitive for ASCII;

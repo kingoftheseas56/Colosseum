@@ -23,6 +23,7 @@ class QTimer;
 #include <memory>
 #include <functional>
 #include <QHash>
+#include <QJsonObject>
 #include <QMap>
 #include <QPointer>
 #include <QSet>
@@ -58,7 +59,7 @@ class VaultLibrary : public QObject {
     Q_PROPERTY(QVariantMap scanCounts READ scanCounts NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
-    Q_PROPERTY(QVariantMap titleScanProgress READ titleScanProgress NOTIFY titleScanProgressChanged)
+    Q_PROPERTY(QJsonObject titleScanProgress READ titleScanProgress NOTIFY titleScanProgressChanged)
     Q_PROPERTY(QVariantMap folderScan READ folderScan NOTIFY folderScanChanged)
     Q_PROPERTY(QString scanPhase READ scanPhase NOTIFY scanProgressChanged)
     Q_PROPERTY(QString scanFolder READ scanFolder NOTIFY scanProgressChanged)
@@ -132,7 +133,8 @@ public:
     QVariantMap scanCounts() const { return m_scanCounts; }
     int scanDone() const { return m_scanDone; }
     int scanTotal() const { return m_scanTotal; }
-    QVariantMap titleScanProgress() const { return m_titleScanProgress; }
+    // JSON reaches QML as a plain object. A QVariantMap is converted whole again on every key lookup.
+    QJsonObject titleScanProgress() const { return QJsonObject::fromVariantMap(m_titleScanProgress); }
     QVariantMap folderScan() const;
     QString scanPhase() const { return m_scanPhase; }
     QVariantMap folderSelection() const;

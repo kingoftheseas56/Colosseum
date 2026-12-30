@@ -35,11 +35,15 @@ signals:
 private:
     void schedule();
     void runBatch();
+    void finishIfIdle();
     void queueRow(const VaultIndex::FileRow& row, bool priority);
 
     VaultIndex* m_index;
     VaultConfig* m_config;
     QTimer m_timer;
+    // Every changed() re-identifies the library and reloads the shelves. A long run of
+    // "this file plays" results shares one announcement instead of one per file.
+    QTimer m_announceTimer;
     QHash<QString, VaultIndex::FileRow> m_pending;
     QHash<QString, VaultIndex::FileRow> m_attempted;
     QHash<QString, VaultIndex::FileRow> m_inFlight;

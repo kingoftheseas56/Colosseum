@@ -265,6 +265,13 @@ VaultIndex::VaultIndex(const QString& dbPath, QObject* parent)
     m_db.setDatabaseName(dbPath);
     if (m_db.open() && !ensureSchema())
         m_db.close(); // a newer-owned or unreadable schema fails closed — isOpen() stays false
+    if (m_db.isOpen()) {
+        // The shelves make thousands of small reads. The default journal mode checks the
+        // disk for a leftover journal before every one of them.
+        QSqlQuery pragma(m_db);
+        pragma.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
+        pragma.exec(QStringLiteral("PRAGMA synchronous=NORMAL"));
+    }
 }
 
 VaultIndex::~VaultIndex()
@@ -781,6 +788,15 @@ bool VaultIndex::upsert(const FileRow& row)
 
 bool VaultIndex::upsertMany(const QList<FileRow>& rows)
 {
+    if (!upsertManyQuietly(rows))
+        return false;
+    if (!rows.isEmpty())
+        emit changed(); // one repaint for the whole batch
+    return true;
+}
+
+bool VaultIndex::upsertManyQuietly(const QList<FileRow>& rows)
+{
     if (!isOpen())
         return false;
     if (rows.isEmpty())
@@ -798,7 +814,6 @@ bool VaultIndex::upsertMany(const QList<FileRow>& rows)
         return false;
     }
     ++m_revision;
-    emit changed(); // one repaint for the whole batch
     return true;
 }
 
@@ -1121,6 +1136,24 @@ QList<VaultIndex::FileRow> VaultIndex::rowsForKind(const QString& kind) const
             out.append(r);
         }
     }
+    return out;
+}
+
+QStringList VaultIndex::videoPathsBeside(const QString& rootPath, const QString& path) const
+{
+    QStringList out;
+    const QString folder = path.left(path.lastIndexOf(QLatin1Char('/')) + 1);
+    if (!isOpen() || folder.isEmpty())
+        return out;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT path FROM files WHERE rootPath = ? AND kind = 'video'"
+                             " AND substr(path, 1, ?) = ?"));
+    q.addBindValue(rootPath);
+    q.addBindValue(folder.size());
+    q.addBindValue(folder);
+    if (q.exec())
+        while (q.next())
+            out.append(q.value(0).toString());
     return out;
 }
 
@@ -1541,10 +1574,13 @@ QVariantList VaultIndex::shelfKeys() const
     if (!isOpen()) return keys;
     QSqlQuery query(m_db);
     query.setForwardOnly(true);
+    // Shelves fill in this order: recognised films and shows, books and comics, then loose
+    // clips, then audio, whose albums can outnumber everything else.
     if (!query.exec(QStringLiteral(
         "SELECT kind,groupKey FROM files WHERE kind IN ('video','book','audio','comic')"
-        " GROUP BY kind,groupKey ORDER BY CASE kind WHEN 'video' THEN 0 WHEN 'book' THEN 1"
-        " WHEN 'audio' THEN 2 ELSE 3 END, groupTitle COLLATE NOCASE, groupKey"))) return keys;
+        " GROUP BY kind,groupKey ORDER BY CASE kind WHEN 'video' THEN"
+        " CASE WHEN MAX(identityId <> '' AND NOT identitySuppressed) THEN 0 ELSE 3 END"
+        " WHEN 'book' THEN 1 WHEN 'comic' THEN 2 ELSE 4 END, groupTitle COLLATE NOCASE, groupKey"))) return keys;
     while (query.next())
         keys.append(QVariantMap{{"kind", query.value(0)}, {"key", query.value(1)}});
     return keys;

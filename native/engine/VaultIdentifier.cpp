@@ -1446,11 +1446,11 @@ QVariantList VaultIdentifier::folderTitleHits(const QList<VaultIndex::FileRow>& 
     if (own.year > 0 && own.year != folderYear) return {};
     if (row.parsedYear > 0 && row.parsedYear != folderYear) return {};
     // No other feature may share the folder; samples, credit clips and subfolders (Extras/Samples) don't count.
-    for (const auto& other : m_index->rowsForRoot(row.rootPath)) {
-        if (other.kind != QLatin1String("video") || other.path == row.path) continue;
-        if (QFileInfo(other.path).absolutePath() != file.absolutePath()) continue;
-        if (VaultKit::isSampleVideo(other.path) || isReleaseCreditClip(other)) continue;
-        return {};
+    for (const auto& path : m_index->videoPathsBeside(row.rootPath, row.path)) {
+        if (path == row.path || QFileInfo(path).absolutePath() != file.absolutePath()
+            || VaultKit::isSampleVideo(path)) continue;
+        for (const auto& other : m_index->rowsForPath(path))
+            if (!isReleaseCreditClip(other)) return {};
     }
     QVariantList matches;
     for (const auto& value : m_imdb->matchByTitle(folder.normalized, folderYear, queryStates))

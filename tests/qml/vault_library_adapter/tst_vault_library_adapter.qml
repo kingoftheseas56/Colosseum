@@ -88,6 +88,38 @@ TestCase {
             function admissionById() { count("admission"); return {"film-file":"Admitted"} }
         }
     }
+    // Mirrors native Vault: sorted keys first, then one group at a time.
+    Component {
+        id: slicedLibraryComponent
+        QtObject {
+            id: sliced
+            signal changed()
+            signal personalPathsChanged()
+            property int shelfRevision: 1
+            property bool scanning: false
+            property int titles: 300
+            property string suffix: ""
+            property int keyReads: 0
+            // Playability checks commit one video at a time, faster than a full load.
+            property Timer checks: Timer {
+                interval: 5; repeat: true
+                onTriggered: { ++sliced.shelfRevision; sliced.changed() }
+            }
+            function rootsDetail() { return [] }
+            function admissionById() { return {} }
+            function shelfKeys() {
+                ++keyReads
+                return Array.from({length:titles}, (_, i) => ({kind:"video", key:"film" + i}))
+            }
+            function shelfGroup(kind, key) {
+                const until = Date.now() + 1
+                while (Date.now() < until) {}
+                return {key:key, kind:kind, identityId:"imdb:tt" + key.slice(4), identSource:"IMDB",
+                    identityTitle:"Film " + key.slice(4) + suffix, identityType:"movie", coverUrl:suite.cover}
+            }
+            function shelfItems(kind, key) { return [{id:key + "-file", kind:kind, path:"/fixture/" + key}] }
+        }
+    }
     Component {
         id: audiobookCatalogComponent
         QtObject {
@@ -392,6 +424,42 @@ TestCase {
         tryVerify(function() { return adapter.servers.length===0 })
         compare(Object.keys(adapter.serverRows).length,0)
         noLibraryReads()
+    }
+    function test_steadyChangesCannotStarveTheFullShelf() {
+        const busy = createTemporaryObject(slicedLibraryComponent, suite)
+        busy.checks.start()
+        adapter.library = busy
+        tryVerify(() => adapter.allItems.length === busy.titles, 8000)
+        verify(busy.checks.running)
+
+        // Changes that landed during a load still arrive, without a reload for each one.
+        busy.suffix = " revised"
+        wait(200)
+        busy.checks.stop()
+        tryVerify(() => !adapter.localShelvesUpdating, 12000)
+        verify(adapter.allItems.every(row => row.title.endsWith(" revised")))
+        verify(busy.keyReads < 10, "reloads " + busy.keyReads)
+    }
+    function test_largeLibraryKeepsFillingWhileItLoads() {
+        const large = createTemporaryObject(slicedLibraryComponent, suite, {titles: 1500})
+        const seen = new Set()
+        const note = () => seen.add(adapter.allItems.length)
+        adapter.allItemsChanged.connect(note)
+        adapter.library = large
+        tryVerify(() => adapter.allItems.length === large.titles, 15000)
+        adapter.allItemsChanged.disconnect(note)
+        verify(Array.from(seen).some(count => count >= 512 && count < large.titles), Array.from(seen).join())
+    }
+    function test_personalChoicesStopALoadInProgress() {
+        const busy = createTemporaryObject(slicedLibraryComponent, suite)
+        adapter.library = busy
+        tryVerify(() => adapter.projectionBuild !== null && adapter.allItems.length > 0)
+        busy.titles = 0
+        busy.personalPathsChanged()
+        compare(adapter.projectionBuild, null)
+        compare(adapter.allItems.length, 0)
+        tryVerify(() => !adapter.localShelvesUpdating)
+        compare(adapter.allItems.length, 0)
     }
     function test_replacementAndDestructionCancelQueuedWork() {
         library.browseArtworkReady("film","file:///obsolete.jpg")

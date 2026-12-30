@@ -172,6 +172,7 @@ private slots:
     // ── local artwork adoption slice (browse-face execution plan Slice 3) ──
     void find_local_artwork_prefers_poster_then_folder_then_cover();
     void find_local_artwork_accepts_jpg_and_jpeg_variants();
+    void playable_videos_share_one_library_change();
     void find_local_artwork_skips_personal_companions();
     void snapshot_cancelled_between_files_leaves_the_unread_remainder_unchanged();
     void find_local_artwork_refuses_the_real_release_site_junk_image();
@@ -244,6 +245,53 @@ void tst_vault_enricher::progressive_epub_merge_preserves_current_identity_and_o
     QCOMPARE(updated.identityTitle, first.identityTitle);
     QVERIFY(updated.progressed);
     QVERIFY(index.rowForId(removed.id).id.isEmpty());
+}
+
+void tst_vault_enricher::playable_videos_share_one_library_change()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    VaultConfig config(tmp.path());
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultShelfEnrichment enrichment(&index, &config, this);
+    const auto add = [&](const QString& id, const QString& source) {
+        VaultIndex::FileRow row;
+        row.id = id;
+        row.kind = QStringLiteral("video");
+        row.rootPath = tmp.path();
+        row.path = tmp.filePath(id + QStringLiteral(".mkv"));
+        row.groupKey = row.subtreePath = row.path;
+        if (!QFile::copy(source, row.path)) return VaultIndex::FileRow{};
+        const QFileInfo file(row.path);
+        row.size = file.size();
+        row.mtimeMs = file.lastModified().toMSecsSinceEpoch();
+        return row;
+    };
+    QList<VaultIndex::FileRow> rows;
+    for (int i = 0; i < 6; ++i)
+        rows.append(add(QStringLiteral("film%1").arg(i), mediaFixture(QStringLiteral("tiny.mp4"))));
+    QVERIFY(std::none_of(rows.cbegin(), rows.cend(), [](const auto& row) { return row.id.isEmpty(); }));
+    QVERIFY(index.publish(rows));
+
+    QSignalSpy changed(&index, &VaultIndex::changed);
+    QSignalSpy ready(&enrichment, &VaultShelfEnrichment::videoReady);
+    QSignalSpy drained(&enrichment, &VaultShelfEnrichment::drained);
+    enrichment.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!drained.isEmpty(), 30000);
+    for (const auto& row : rows)
+        QCOMPARE(index.rowForId(row.id).admissionVerdict, QStringLiteral("Admitted"));
+    QCOMPARE(ready.size(), rows.size());
+    QCOMPARE(changed.size(), 1);
+
+    // A file that cannot play changes what the shelves show, so it is announced itself.
+    const auto broken = add(QStringLiteral("broken"), mediaFixture(QStringLiteral("not-a-video.mp4")));
+    QVERIFY(index.upsert(broken));
+    changed.clear();
+    drained.clear();
+    enrichment.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!drained.isEmpty(), 30000);
+    QCOMPARE(index.rowForId(broken.id).errorState, QStringLiteral("rejected"));
+    QCOMPARE(changed.size(), 1);
 }
 
 void tst_vault_enricher::pick_cover_entry_prefers_cover_then_first()
