@@ -21,6 +21,7 @@ FocusScope {
     readonly property var song: coordinator.music.track?.title ? coordinator.music.track
                                                              : coordinator.knowledge.track || ({})
     readonly property bool comparing: coordinator.music.status === "loading"
+    readonly property bool retryMatch: ["empty", "unavailable", "error"].includes(coordinator.music.status)
     readonly property var notes: coordinator.knowledge.facts || []
     // Only timed credits and frame matches can claim a place in this scene.
     property string titleId
@@ -35,6 +36,8 @@ FocusScope {
     readonly property bool portraits: faces.length > 0 || (!cast.length && credits.length > 0)
     readonly property var person: coordinator.person || ({})
     readonly property var album: coordinator.album || ({})
+    readonly property bool confirmedAlbum: !!(album.title && album.artist && album.query)
+    property bool albumRequested: false
     readonly property bool anime: !!coordinator.anime
     readonly property bool scanning: coordinator.visual.status === "loading" || !!person.loading || !!album.loading
     readonly property bool canScan: !!coordinator.catalogueId && !String(coordinator.catalogueId).startsWith("tmdb:tv:")
@@ -98,6 +101,7 @@ FocusScope {
 
     function begin(mpv, mediaId, meta, stream, title) {
         panel.titleId = mediaId
+        albumRequested = false
         setCatalogue(meta)
         panel.albumQuery = title || meta?.name || ""
         coordinator.begin(mpv, mediaId, meta || ({}), stream,
@@ -618,7 +622,8 @@ FocusScope {
                     height: parent.height
                     visible: !panel.hasMusic && panel.library
                     enabled: !panel.comparing
-                    accessibleName: qsTr("Match in Vinyl")
+                    accessibleName: panel.retryMatch ? qsTr("Retry music identification in local library")
+                                                     : qsTr("Identify music in local library")
                     onActivated: panel.matchLibrary(panel.albumQuery)
                 }
                 // A record turns during comparison and settles into the matched song.
@@ -663,14 +668,15 @@ FocusScope {
                         width: parent.width
                         font.weight: Font.DemiBold
                         font.pixelSize: 15
-                        text: panel.song.title || (panel.library ? qsTr("Match in Vinyl") : qsTr("Music"))
+                        text: panel.song.title || (panel.library ? qsTr("Identify music") : qsTr("Music"))
                     }
                     Copy {
                         width: parent.width
                         visible: !!text
                         font.pixelSize: 12
                         color: theme.inkDim
-                        text: [panel.song.artist, panel.musicSource].filter(Boolean).join("  ·  ")
+                        text: matchTrack.visible ? qsTr("Local library")
+                                                 : [panel.song.artist, panel.musicSource].filter(Boolean).join("  ·  ")
                     }
                 }
                 PlayerIcon {
@@ -678,7 +684,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 34; height: 34
                     visible: music.launch || matchTrack.visible
-                    kind: music.launch ? "chevronRight" : "audioLines"
+                    kind: music.launch ? "chevronRight" : panel.retryMatch ? "retry" : "audioLines"
                     ink: openTrack.hovered || matchTrack.hovered ? theme.gold : theme.ink
                 }
                 Action {
@@ -699,10 +705,14 @@ FocusScope {
                 height: panel.album.title ? 50 : 34
                 visible: panel.vinylAvailable && String(coordinator.catalogueId).startsWith("tt")
                 enabled: !panel.album.loading
-                accessibleName: panel.album.query ? qsTr("Find soundtrack in Vinyl") : qsTr("Find soundtrack")
+                accessibleName: panel.confirmedAlbum ? qsTr("Find soundtrack album in Vinyl") : qsTr("Find soundtrack album")
                 onActivated: {
-                    if (panel.album.query) panel.openVinyl({query: panel.album.query})
-                    else coordinator.discoverAlbum()
+                    if (panel.confirmedAlbum) {
+                        panel.openVinyl({query: panel.album.query})
+                    } else {
+                        panel.albumRequested = true
+                        coordinator.discoverAlbum()
+                    }
                 }
                 PlayerIcon {
                     width: 36; height: 34
@@ -718,7 +728,7 @@ FocusScope {
                     Copy {
                         width: parent.width
                         color: panel.album.title ? theme.ink : theme.inkDim
-                        text: panel.album.title || (panel.album.query ? qsTr("Find soundtrack in Vinyl") : qsTr("Soundtrack"))
+                        text: panel.album.title || qsTr("Soundtrack album")
                         font.weight: Font.DemiBold
                     }
                     Copy {
@@ -733,7 +743,7 @@ FocusScope {
                     width: 34; height: 34
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
-                    kind: panel.album.query ? "chevronRight" : "search"
+                    kind: panel.confirmedAlbum ? "chevronRight" : panel.albumRequested && !panel.album.loading ? "retry" : "search"
                     ink: theme.inkDim
                 }
             }

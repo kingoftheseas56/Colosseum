@@ -10,7 +10,7 @@ class SceneSoundtrackTest : public QObject
     Q_OBJECT
     const QString id = "tt0816692";
     const QString group = "4513c7b9-854e-457f-81d6-3dbeb001beb8";
-    const QVariantMap metadata{{"id", id}, {"title", "Private local filename.mkv"}};
+    const QVariantMap metadata{{"id", id}, {"name", "Example film"}, {"title", "Private local filename.mkv"}};
 
     QJsonObject link(const QString &mbid) const
     {
@@ -30,31 +30,31 @@ class SceneSoundtrackTest : public QObject
                                               QJsonObject{{"name", "B"}}}}};
     }
 private Q_SLOTS:
-    void interruptedAlbumDetailOnlySuggestsSearch()
+    void incompleteLookupNeverOffersSearch()
     {
         SceneSoundtrack s;
         QSignalSpy spy(&s, &SceneSoundtrack::finished);
         s.lookup(id, metadata);
         s.receive(links());
-        s.unavailable();
-        const QVariantMap expected{{"query", "Example"}};
-        QCOMPARE(spy.takeFirst().first().toMap(), expected);
+        s.receive({});
+        QVERIFY(spy.takeFirst().first().toMap().isEmpty());
         QVERIFY(s.m_cache.isEmpty());
         s.lookup(id, metadata);
-        s.unavailable();
+        s.receive({});
         QVERIFY(spy.takeFirst().first().toMap().isEmpty());
     }
 
-    void searchOnlyWhenCatalogueUnavailable()
+    void missingAlbumNeverFallsBackToFilmTitle()
     {
         SceneSoundtrack s;
         QSignalSpy spy(&s, &SceneSoundtrack::finished);
-        s.lookup(id, {{"id", id}, {"name", "Example film"}});
+        const QVariantMap movie{{"id", "tt0080684"}, {"name", "Star Wars: Episode V - The Empire Strikes Back"}};
+        s.lookup("tt0080684", movie);
         s.receive({{"resource", s.m_resource}, {"relations", QJsonArray{}}});
-        QCOMPARE(spy.takeFirst().first().toMap(), QVariantMap({{"query", "Example film soundtrack"}}));
+        QVERIFY(spy.takeFirst().first().toMap().isEmpty());
         // A cached miss is independent of the current profile's catalogue text.
-        for (const auto &name : {"C:/Private/Example.mkv", "private.mp4", "https://private/?token=a"}) {
-            s.lookup(id, {{"id", id}, {"name", name}});
+        for (const auto &name : {"Another title", "C:/Private/Example.mkv", "private.mp4", "https://private/?token=a"}) {
+            s.lookup("tt0080684", {{"id", "tt0080684"}, {"name", name}});
             QVERIFY(spy.takeFirst().first().toMap().isEmpty());
         }
         s.lookup("tt1234567", {{"id", id}, {"name", "Mismatched title"}});

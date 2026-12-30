@@ -15,7 +15,7 @@ frame locally. Matches are estimates, limited to available credited portraits.
 The player skips known animation. It does not upload frames or store a face
 database.
 
-**Match in Vinyl** checks local albums matching the title. **Choose files**
+**Identify music** checks local Vinyl albums matching the title. **Choose music**
 lets you supply up to 12 candidate tracks yourself. The comparison uses
 FFmpeg with Chromaprint on the selected internal audio track of a local
 video or a verified Theatre loopback stream. It compares 16 seconds of audio
@@ -25,12 +25,11 @@ scan a public music catalogue. A confirmed library match opens the song
 in Vinyl without autoplay. Cue metadata and file names open a search when
 you select **Find in Vinyl**.
 
-**Soundtrack** looks up the catalogue IMDb ID in MusicBrainz. A named album
+**Soundtrack album** looks up the catalogue IMDb ID in MusicBrainz. A named album
 requires a unique IMDb link and a confirmed soundtrack album with an artist
-credit. If the second lookup fails, the linked release title can still seed
-a Vinyl search. Otherwise Theatre can use the catalogue name followed by
-“soundtrack”. Select **Find soundtrack in Vinyl** to run the search. Neither
-an album nor a search result identifies music at the playback position.
+credit. Select the confirmed album to search Vinyl for its title and artist.
+The album is separate from the music playing at the current position.
+Both lookups stay in Theatre on a miss. The retry icon repeats the lookup.
 
 For a recognised local video, a strong Vinyl library match (score at least
 0.90) can reappear within two seconds of the sampled position. The profile
