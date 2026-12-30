@@ -96,7 +96,7 @@ FocusScope {
         setCatalogue(meta)
         coordinator.begin(mpv, mediaId, meta || ({}), stream,
                           typeof VinylLocalSource === "undefined" ? null : VinylLocalSource, panel.profileScope)
-        closeButton.forceActiveFocus(Qt.PopupFocusReason)
+        panel.forceActiveFocus(Qt.PopupFocusReason)
     }
     function updateMetadata(meta) {
         setCatalogue(meta)
@@ -131,7 +131,9 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         radius: 18
-        color: panel.glass ? "#c20b131e" : "#fa111923"
+        // The player already draws the same film-sampling pane as its HUD.
+        color: panel.glass ? "transparent" : "#fa111923"
+        border.width: panel.glass ? 0 : 1
         border.color: "#12ffffff"
         MouseArea { anchors.fill: parent; hoverEnabled: true }
     }

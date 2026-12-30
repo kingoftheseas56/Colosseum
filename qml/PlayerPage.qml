@@ -7143,12 +7143,11 @@ Item {
         //    information, not a menu. NO episode rating (Hemanth veto). ──
         // Use the player's shared film texture. This overlay never participates in video layout.
         Pane {
-            visible: root.sceneOpen && root.cinemaHud
+            objectName: "theatreSceneGlass"
+            shown: root.sceneOpen && root.cinemaHud
             x: sceneLoader.x; y: sceneLoader.y; z: sceneLoader.z - 1
             width: sceneLoader.width; height: sceneLoader.height
-            radius: 18
-            smoke: 0.65
-            frost: 3
+            radius: topGlass.radius
         }
         Loader {
             id: sceneLoader
