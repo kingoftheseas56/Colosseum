@@ -92,6 +92,41 @@ def seed_catalogue_cache(root):
     write_page("songs", cursor, {}, (fixture_song(SECOND_VIDEO, "Cached song two"),))
 
 
+def seed_downloads(profile, media):
+    """Seed two finished downloads in the real ledger format, each owning its folder."""
+    done = []
+    for number, title in enumerate(("Lanista Copy Kept", "Lanista Copy Deleted"), start=1):
+        folder = media.resolve() / "Music" / f"Album-lanista-{number}"
+        folder.mkdir(parents=True)
+        track = folder / "01.wav"
+        write_audio(track, 440, 1)
+        done.append({"id": f"{number:040x}", "folder": folder.as_posix(), "scope": "legacy", "title": title,
+                     "artist": "Fixture Artist", "albumEditionId": "", "bytes": track.stat().st_size,
+                     "addedAt": 1756314000000 + number, "imported": True, "paths": [track.as_posix()]})
+    ledger = profile / "vinyl" / "album-downloads.json"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text(json.dumps({"active": [], "done": done}), encoding="utf-8")
+    return ledger, done
+
+
+def delete_download(app, ledger, done):
+    kept, doomed = done
+    listed = app.call("vinyl.downloads")["items"]
+    assert {(row["id"], row["availability"]) for row in listed} == {
+        (row["id"], "ready") for row in done}, listed
+    _reject(app, "vinyl.delete-download", "INVALID_ARGUMENT", downloadId=doomed["id"])
+    _reject(app, "vinyl.delete-download", "STALE_TARGET", downloadId="f" * 40, confirm=True)
+    assert Path(doomed["folder"]).is_dir()
+    assert app.call("vinyl.delete-download", downloadId=doomed["id"], confirm=True) == {"deleted": True}
+    assert not Path(doomed["folder"]).exists()
+    assert Path(kept["paths"][0]).is_file()
+    left = _wait(app, "vinyl.downloads", lambda state: len(state["items"]) == 1)["items"]
+    assert [row["id"] for row in left] == [kept["id"]], left
+    assert [row["id"] for row in json.loads(ledger.read_text(encoding="utf-8"))["done"]] == [kept["id"]]
+    _reject(app, "vinyl.delete-download", "STALE_TARGET", downloadId=doomed["id"], confirm=True)
+    print("PASS vinyl.delete-download")
+
+
 def accepted(app, command, **args):
     result = app.call(command, **args)
     assert result["accepted"] is True, (command, result)
@@ -181,6 +216,7 @@ def main():
         tag = "Colosseum-dltest-playback-" + launch.hex
         profile = Path(os.environ["APPDATA"]) / "Brotherhood" / tag
         tracks = seed_profile(profile, media)
+        downloads = seed_downloads(profile, media)
         with patch.object(uuid, "uuid4", return_value=launch):
             with LanistaPlayback(media_root=media) as app:
                 state = app._call("get-state")
@@ -189,7 +225,8 @@ def main():
                 assert tag in cache.parts, "Lanista cache is outside the disposable profile"
                 seed_catalogue_cache(cache)
                 run(app, tracks)
-    print("PASS Vinyl six positive Lanista commands. Online paging and append use cached fixture metadata.")
+                delete_download(app, *downloads)
+    print("PASS Vinyl positive Lanista commands. Online paging and append use cached fixture metadata.")
 
 
 if __name__ == "__main__":

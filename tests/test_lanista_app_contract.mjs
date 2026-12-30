@@ -62,7 +62,7 @@ assert.equal(new Set(registered).size, registered.length)
 assert.deepEqual(Array.from(discovered, entry => entry.name).sort(), registered.sort())
 const call = (action, args) => app({command: 'app.call', action, args})
 const strict = discovered.filter(entry => entry.strict)
-const evidence = ['personal', 'registry'].map(name =>
+const evidence = ['personal', 'registry', 'vinyl'].map(name =>
     readFileSync(new URL('./lanista_positive_' + name + '.py', import.meta.url), 'utf8')).join('\n')
 assert.ok(strict.length > 0)
 for (const entry of strict) {
