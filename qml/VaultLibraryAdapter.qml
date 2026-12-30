@@ -476,9 +476,12 @@ QtObject {
             return file.seriesKey ? call("shelfEpisode", [file.seriesKey, file.id], {}) : {}
         })
     }
+    // Hemanth, 30 December 2026: a loose video with no catalogue match is not a movie.
+    // It stays in Unmatched and in search.
+    function looseVideo(row) { return row.kind === "movie" && !row.identified }
     function artworkPlan(row) {
         const shelves = {movie: "movies", show: "shows", book: "books"}
-        const shelf = row.awaitingTheatreCatalogue ? "" : row.audiobook ? "audiobooks" : shelves[row.kind]
+        const shelf = row.awaitingTheatreCatalogue || looseVideo(row) ? "" : row.audiobook ? "audiobooks" : shelves[row.kind]
         const alternatives = (row.coverCandidates || []).concat((row.copies || []).map(copy => copy.coverUrl))
         return {row:row, shelf:shelf, sources:shelf ? PosterPolicy.candidates(row.cover, alternatives) : [], display:null}
     }
@@ -733,7 +736,7 @@ QtObject {
         continueItems = Data.continuing(local.concat(remote))
         const keyFor = row => row.kind + ":" + (row.seriesKey || row.id)
         const resumable = new Set(continueItems.filter(row => !row.serverId).map(keyFor))
-        const recent = local.filter(row => Data.heroMedium(row) && !resumable.has(keyFor(row)))
+        const recent = local.filter(row => Data.heroMedium(row) && !looseVideo(row) && !resumable.has(keyFor(row)))
         recent.sort((a, b) => b.addedAt - a.addedAt)
         heroItems = continueItems.filter(Data.heroMedium).concat(recent)
     }

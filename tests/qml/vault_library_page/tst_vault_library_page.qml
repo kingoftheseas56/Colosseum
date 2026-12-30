@@ -294,6 +294,16 @@ TestCase {
         compare(world.count, 2)
         verify(!findChild(page, "vaultExtrasDialog").opened)
     }
+    function test_unmatchedVideoPlaysFromItsList() {
+        page.showView("match", "")
+        tryVerify(() => !!findChild(content(), "vaultPlayUnmatched"))
+        const play = findChild(content(), "vaultPlayUnmatched")
+        tryVerify(() => play.visible && play.width > 0)
+        mouseClick(play)
+        tryCompare(playback, "count", 1)
+        compare(playback.signalArguments[0][0], "/fixture/unknown-video.mkv")
+        compare(page.currentView, "match")
+    }
     function test_unmatchedVideoWithMultipleFilesOpensMatchingView() {
         const row = Object.assign({}, model.unmatchedItems[0], {
             items: [{path: "/fixture/one.mkv"}, {path: "/fixture/two.mkv"}]

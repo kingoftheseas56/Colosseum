@@ -1019,7 +1019,7 @@ FocusScope {
                     visible: root.adapter.unmatchedItems.length > 0; spacing: 12
                     Text { text: "Unmatched"; color: theme.ink; font.family: theme.display; font.pixelSize: theme.vaultSectionTitle }
                     Text { width: parent.width; text: qsTr("Add a catalogue match to a local title."); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; wrapMode: Text.Wrap }
-                    VaultMatchList { width: parent.width; rows: root.adapter.unmatchedItems; compact: true; onMatchRequested: row => root.matchRow(row); onExtrasRequested: row => root.fileExtras(row) }
+                    VaultMatchList { width: parent.width; rows: root.adapter.unmatchedItems; compact: true; onPlayRequested: row => root.playRow(row); onMatchRequested: row => root.matchRow(row); onExtrasRequested: row => root.fileExtras(row) }
                     VaultLibraryButton { visible: root.adapter.unmatchedItems.length > 3; text: "See all unmatched files ›"; quiet: true; onClicked: root.showView("match", "") }
                 }
             }
@@ -1096,6 +1096,7 @@ FocusScope {
             hiddenMode: root.currentView === "hidden"
             rows: hiddenMode ? root.adapter.hiddenItems : root.adapter.unmatchedItems
             bottomMargin: theme.vaultDockClearance
+            onPlayRequested: row => root.playRow(row)
             onMatchRequested: row => root.matchRow(row)
             onRestoreRequested: row => root.adapter.restore(row)
             onExtrasRequested: row => root.fileExtras(row)

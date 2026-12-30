@@ -100,6 +100,7 @@ TestCase {
             property int titles: 300
             property string suffix: ""
             property int keyReads: 0
+            property bool identified: true
             // Playability checks commit one video at a time, faster than a full load.
             property Timer checks: Timer {
                 interval: 5; repeat: true
@@ -114,8 +115,9 @@ TestCase {
             function shelfGroup(kind, key) {
                 const until = Date.now() + 1
                 while (Date.now() < until) {}
-                return {key:key, kind:kind, identityId:"imdb:tt" + key.slice(4), identSource:"IMDB",
-                    identityTitle:"Film " + key.slice(4) + suffix, identityType:"movie", coverUrl:suite.cover}
+                return {key:key, kind:kind, identityId:identified ? "imdb:tt" + key.slice(4) : "", identSource:"IMDB",
+                    localTitle:"Clip " + key.slice(4),
+                    identityTitle:identified ? "Film " + key.slice(4) + suffix : "", identityType:identified ? "movie" : "", coverUrl:suite.cover}
             }
             function shelfItems(kind, key) { return [{id:key + "-file", kind:kind, path:"/fixture/" + key}] }
         }
@@ -439,6 +441,19 @@ TestCase {
         tryVerify(() => !adapter.localShelvesUpdating, 12000)
         verify(adapter.allItems.every(row => row.title.endsWith(" revised")))
         verify(busy.keyReads < 10, "reloads " + busy.keyReads)
+    }
+    function test_unrecognisedVideosStayInUnmatched() {
+        const clips = createTemporaryObject(slicedLibraryComponent, suite, {titles: 3, identified: false})
+        adapter.library = clips
+        tryVerify(() => adapter.unmatchedItems.length === 3 && !adapter.busy)
+        compare(adapter.movies.length, 0)
+        compare(adapter.counts.movies, 0)
+        compare(adapter.heroItems.length, 0)
+        compare(adapter.search("clip", "all", "").length, 3)
+        clips.identified = true; ++clips.shelfRevision
+        clips.changed()
+        tryVerify(() => adapter.movies.length === 3 && !adapter.busy)
+        compare(adapter.unmatchedItems.length, 0)
     }
     function test_largeLibraryKeepsFillingWhileItLoads() {
         const large = createTemporaryObject(slicedLibraryComponent, suite, {titles: 1500})

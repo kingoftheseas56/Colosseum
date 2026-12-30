@@ -8,6 +8,7 @@ ListView {
     signal matchRequested(var row)
     signal restoreRequested(var row)
     signal extrasRequested(var row)
+    signal playRequested(var row)
     Theme { id: theme }
     implicitHeight: compact ? contentHeight : 0
     interactive: !compact
@@ -43,6 +44,7 @@ ListView {
         }
         Row {
             id: action; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            VaultLibraryButton { visible: !root.hiddenMode && row.nativeKind === "video" && !!row.path && (row.items || []).length < 2; objectName: "vaultPlayUnmatched"; text: "Play"; onClicked: root.playRequested(row) }
             VaultLibraryButton { visible: !root.hiddenMode && row.nativeKind === "video"; objectName: "vaultFileExtras"; text: "File as extras"; onClicked: root.extrasRequested(row) }
             VaultLibraryButton { objectName: root.hiddenMode ? "vaultRestoreTitle" : "vaultMatchTitle"; text: root.hiddenMode ? "Restore" : "Match"; onClicked: root.hiddenMode ? root.restoreRequested(row) : root.matchRequested(row) }
         }
