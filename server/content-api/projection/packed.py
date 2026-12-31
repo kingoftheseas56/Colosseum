@@ -21,10 +21,23 @@ def affinity(declared):
     return 'NUMERIC'
 
 
-def build(source_dir, output_dir, pack_size=128, datasets=None, tankoban_source=None):
+def build(source_dir, output_dir, pack_size=128, datasets=None, tankoban_source=None, hardcover_source=None,
+          inventaire_source=None):
     if pack_size not in (64,128): raise ValueError('Pack size must be 64 or 128')
     manifest=json.loads((ROOT/'source-manifest.json').read_text())
+    if hardcover_source is not None:
+        from hardcover import verified_source
+        hardcover_source=Path(hardcover_source)
+        manifest['sources']['hardcover']=verified_source(hardcover_source)
+    if inventaire_source is not None:
+        from inventaire import verified_source
+        inventaire_source=Path(inventaire_source)
+        manifest['sources']['inventaire']=verified_source(inventaire_source)
     datasets=list(manifest['sources']) if datasets is None else datasets
+    if ('inventaire' in datasets) != (inventaire_source is not None):
+        raise ValueError('Inventaire dataset requires an explicit matching --inventaire-source')
+    if ('hardcover' in datasets) != (hardcover_source is not None):
+        raise ValueError('Hardcover dataset requires an explicit matching --hardcover-source')
     output_dir=Path(output_dir);output_dir.mkdir(parents=True,exist_ok=True)
     artifact=output_dir/'packed.sqlite';sql_path=output_dir/'packed.sql';report_path=output_dir/'packed-report.json'
     if any(p.exists() for p in (artifact,sql_path,report_path)): raise ValueError('Output already exists')
@@ -33,7 +46,11 @@ def build(source_dir, output_dir, pack_size=128, datasets=None, tankoban_source=
     with closing(sqlite3.connect(artifact)) as out, sql_path.open('w',encoding='utf-8',newline='\n') as sql:
         out.execute('PRAGMA journal_mode=OFF')
         for dataset in datasets:
-            expected=manifest['sources'][dataset];path=Path(tankoban_source) if dataset=='tankoban' and tankoban_source else Path(source_dir)/(dataset+'_catalog.db')
+            expected=manifest['sources'][dataset]
+            path=Path(source_dir)/(dataset+'_catalog.db')
+            if dataset=='tankoban' and tankoban_source: path=Path(tankoban_source)
+            if dataset=='hardcover': path=hardcover_source
+            if dataset=='inventaire': path=inventaire_source
             if any(Path(str(path)+s).exists() for s in ('-wal','-journal')): raise ValueError('Source not frozen')
             if path.stat().st_size!=expected['bytes'] or file_hash(path)!=expected['sha256']: raise ValueError('Source hash mismatch: '+dataset)
             report['sources'][dataset]=expected
@@ -145,5 +162,7 @@ def build(source_dir, output_dir, pack_size=128, datasets=None, tankoban_source=
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source-dir',type=Path,required=True);p.add_argument('--output-dir',type=Path,required=True);p.add_argument('--pack-size',type=int,default=128);p.add_argument('--datasets',nargs='+');p.add_argument('--tankoban-source',type=Path)
-    a=p.parse_args();r=build(a.source_dir,a.output_dir,a.pack_size,a.datasets,a.tankoban_source)
+    p.add_argument('--hardcover-source',type=Path,help='Optional frozen database from hardcover.py with its adjacent manifest')
+    p.add_argument('--inventaire-source',type=Path,help='Optional frozen database from inventaire.py with its adjacent manifest')
+    a=p.parse_args();r=build(a.source_dir,a.output_dir,a.pack_size,a.datasets,a.tankoban_source,a.hardcover_source,a.inventaire_source)
     print(encode({k:r[k] for k in ('sqliteBytes','sqlBytes','physicalRows','logicalRows','integrityCheck','revision')}))
