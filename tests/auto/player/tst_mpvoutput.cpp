@@ -4,6 +4,8 @@
 #include <QQuickWindow>
 #include <QtTest>
 
+#include "mpvdisplay_cases.h"
+
 namespace {
 struct Fake {
     QVariantMap endpoints{{"wasapi/receiver", "Receiver"}, {"wasapi/headset", "Headset"}};
@@ -12,13 +14,14 @@ struct Fake {
         {"current-gpu-context", "d3d11"}, {"vid", "1"}, {"video-params/gamma", "pq"}, {"current-vo", "gpu-next"},
         {"target-colorspace-hint", "no"}, {"target-colorspace-hint-mode", "source"},
         {"target-prim", "auto"}, {"target-trc", "auto"}, {"tone-mapping", "auto"},
-        {"target-peak", "auto"}, {"hdr-compute-peak", "no"},
+        {"target-peak", "auto"}, {"hdr-compute-peak", "no"}, {"dither", "no"},
         {"current-tracks/audio/codec", "ac3"}, {"audio-device", "wasapi/receiver"}, {"aid", "2"}, {"current-ao", "wasapi"},
         {"audio-out-params/format", "float"}, {"audio-spdif", ""}, {"af", ""},
         {"volume", "100"}, {"mute", "no"}, {"speed", "1"}, {"volume-gain", "0"},
         {"replaygain", "no"}, {"replaygain-fallback", "0"}, {"pitch", "1"}, {"lavfi-complex", ""}
     };
     QByteArray reject;
+    int rejectRestores = 0;
     int writes = 0;
     QString read(const char *key) const { return values.value(key); }
     bool write(const char *key, const QString &value)
@@ -26,6 +29,10 @@ struct Fake {
         ++writes;
         if (reject == key)
             return false;
+        if (qstrcmp(key, "aid") == 0 && value != "no" && rejectRestores > 0) {
+            --rejectRestores;
+            return false;
+        }
         values.insert(key, value);
         return true;
     }
@@ -38,6 +45,8 @@ class tst_mpvoutput final : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void displayEvidence() { MpvDisplayCases::run(); }
+
     void namedRoutes()
     {
         Fake io;
@@ -62,7 +71,6 @@ private Q_SLOTS:
         policy.configure(receiver);
         QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
         io.endpoints.remove(receiver.device);
-        policy.deviceChanged = true;
         policy.refreshDevices();
         QVERIFY(!policy.sync(io, true)["deviceSelected"].toBool());
         QCOMPARE(io.read("audio-spdif"), "");
@@ -82,6 +90,146 @@ private Q_SLOTS:
         QCOMPARE(io.read("audio-device"), "auto");
     }
 
+    void receiverNotifications()
+    {
+        Fake io;
+        MpvOutput::Policy policy;
+        policy.configure(receiver);
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        io.values["audio-out-params/format"] = "spdif-ac3";
+        io.values["audio-params/format"] = "spdif-ac3";
+        io.values["pause"] = "yes";
+        const int writes = io.writes;
+        io.endpoints.remove("wasapi/headset");
+        for (int i = 0; i < 3; ++i) {
+            policy.refreshDevices();
+            const auto status = policy.sync(io, true);
+            QVERIFY(!status["deviceChanged"].toBool());
+            QCOMPARE(status["audioOutput"].toString(), "encoded");
+            QCOMPARE(io.writes, writes);
+        }
+        io.endpoints[receiver.device] = "Replacement";
+        policy.refreshDevices();
+        QVERIFY(policy.sync(io, true)["deviceChanged"].toBool());
+        QCOMPARE(io.read("audio-spdif"), "");
+        policy.refreshDevices();
+        QVERIFY(!policy.sync(io, true)["audioAccepted"].toBool());
+        policy.configure(receiver);
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        io.endpoints.clear();
+        policy.refreshDevices();
+        QVERIFY(policy.sync(io, true)["deviceChanged"].toBool());
+        QCOMPARE(io.read("audio-spdif"), "");
+        QCOMPARE(io.read("audio-device"), "auto");
+        QCOMPARE(io.read("aid"), "2");
+        const int lostWrites = io.writes;
+        policy.refreshDevices();
+        policy.sync(io, true);
+        QCOMPARE(io.writes, lostWrites);
+    }
+
+    void disappearingPreselectedDevice()
+    {
+        Fake io;
+        MpvOutput::Policy policy;
+        policy.configure({"default", receiver.device, {}});
+        QVERIFY(policy.sync(io, true)["deviceSelected"].toBool());
+        io.endpoints.remove(receiver.device);
+        policy.refreshDevices();
+        io.reject = "audio-device";
+        QVERIFY(!policy.sync(io, true)["deviceSelected"].toBool());
+        QCOMPARE(io.read("audio-device"), receiver.device);
+        io.reject.clear();
+        policy.sync(io, true);
+        QCOMPARE(io.read("audio-device"), "auto");
+    }
+
+    void decodedFallback()
+    {
+        Fake io;
+        MpvOutput::Policy policy;
+        policy.configure(receiver);
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        const int writes = io.writes;
+        // An old PCM AO, an absent AO and a decoder starting up are inconclusive.
+        QCOMPARE(policy.sync(io, true)["audioOutput"].toString(), "pcm");
+        io.values["current-ao"] = "";
+        QVERIFY(policy.sync(io, true)["awaitingAudio"].toBool());
+        io.values["audio-params/format"] = "spdif-ac3";
+        const auto pending = policy.sync(io, true);
+        QCOMPARE(pending["audioOutput"].toString(), "unknown");
+        QVERIFY(pending["awaitingAudio"].toBool());
+        QCOMPARE(pending["audioWaitTrack"].toString(), "2");
+        io.values["current-ao"] = "wasapi";
+        io.values["audio-out-params/format"] = "??";
+        QCOMPARE(policy.sync(io, true)["audioOutput"].toString(), "unknown");
+        QVERIFY(!policy.sync(io, true)["awaitingAudio"].toBool());
+        io.values["audio-out-params/format"] = "s16";
+        io.values["audio-params/format"] = "spdif-ac3";
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        QCOMPARE(io.writes, writes);
+        io.values["audio-params/format"] = "floatp";
+        auto status = policy.sync(io, true);
+        QCOMPARE(status["audioDecision"].toString(), "pcm-fallback");
+        QCOMPARE(status["audioOutput"].toString(), "pcm");
+        QVERIFY(!status["audioAccepted"].toBool());
+        QCOMPARE(io.read("audio-spdif"), "");
+        QCOMPARE(io.read("aid"), "2");
+        policy.refreshDevices();
+        policy.sync(io, true);
+        QCOMPARE(io.writes, writes + 1); // No track restart or retry.
+        for (const QString &video : {QStringLiteral("hdr"), QStringLiteral("sdr")}) {
+            policy.configure({video, receiver.device, receiver.codecs});
+            status = policy.sync(io, true);
+            QVERIFY(status["videoAccepted"].toBool());
+            QCOMPARE(status["audioDecision"].toString(), "pcm-fallback");
+            QCOMPARE(status["audioOutput"].toString(), "pcm");
+            QCOMPARE(io.read("audio-spdif"), "");
+            QCOMPARE(io.read("aid"), "2");
+        }
+        policy.configure({"sdr", receiver.device, receiver.codecs});
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        QCOMPARE(io.read("audio-spdif"), "ac3,truehd");
+        QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "pcm-fallback");
+        io.values["aid"] = "7";
+        io.values["current-tracks/audio/codec"] = "truehd";
+        QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
+        QCOMPARE(io.read("aid"), "7");
+        io.values["audio-params/format"] = "spdif-truehd";
+        io.values["audio-out-params/format"] = "spdif-truehd";
+        QCOMPARE(policy.sync(io, true)["audioOutput"].toString(), "encoded");
+        io.values["aid"] = "no";
+        QCOMPARE(policy.sync(io, true)["audioOutput"].toString(), "unknown");
+        QCOMPARE(io.read("aid"), "no");
+        QCOMPARE(io.read("audio-spdif"), "");
+    }
+
+    void trackRecovery()
+    {
+        Fake io;
+        io.rejectRestores = 1;
+        QVERIFY(MpvOutput::Policy::refreshPcm(io));
+        QCOMPARE(io.read("aid"), "2");
+        MpvOutput::Policy policy;
+        policy.configure(receiver);
+        io.rejectRestores = 2;
+        QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "track-restore-failed");
+        QCOMPARE(io.read("audio-spdif"), "");
+        QCOMPARE(io.read("aid"), "no");
+        QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "reopen-failed");
+        QCOMPARE(io.read("aid"), "2");
+        const int writes = io.writes;
+        policy.sync(io, true);
+        QCOMPARE(io.writes, writes);
+        policy.configure(receiver);
+        io.rejectRestores = 2;
+        policy.sync(io, true);
+        io.values["aid"] = "4";
+        io.values["current-tracks/audio/codec"] = "aac";
+        QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "codec-unconfirmed");
+        QCOMPARE(io.read("aid"), "4");
+    }
+
     void reversibleTargets()
     {
         Fake io;
@@ -95,6 +243,7 @@ private Q_SLOTS:
         QVERIFY(status["videoAccepted"].toBool());
         QCOMPARE(io.read("target-colorspace-hint"), "auto");
         QCOMPARE(io.read("target-colorspace-hint-mode"), "target");
+        QCOMPARE(io.read("dither"), "fruit");
         QVERIFY(status["targetGamma"].toString().isEmpty());
         io.values["video-target-params/gamma"] = "pq";
         QCOMPARE(policy.sync(io, true)["targetGamma"].toString(), "pq");
@@ -120,6 +269,20 @@ private Q_SLOTS:
         io.values.remove("current-vo");
         QVERIFY(!policy.sync(io, true)["videoAccepted"].toBool());
         QCOMPARE(io.read("target-trc"), "auto");
+    }
+
+    void optionalDitherRejection()
+    {
+        Fake io;
+        io.reject = "dither";
+        MpvOutput::Policy policy;
+        policy.configure({"sdr", {}, {}});
+        const auto status = policy.sync(io, true);
+        QVERIFY(status["videoAccepted"].toBool());
+        QCOMPARE(status["videoDecision"].toString(), "tone-map");
+        QCOMPARE(io.read("target-prim"), "bt.709");
+        QCOMPARE(io.read("target-trc"), "bt.1886");
+        QCOMPARE(io.read("dither"), "no");
     }
 
     void rollback()
@@ -202,15 +365,19 @@ private Q_SLOTS:
         io.values["current-ao"] = "null";
         QVERIFY(!policy.sync(io, true)["audioAccepted"].toBool());
         io.values["current-ao"] = "wasapi";
+        QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "device-unconfirmed");
+        policy.configure(receiver);
         io.reject = "aid";
         QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "track-restore-failed");
         QCOMPARE(io.read("audio-spdif"), "");
         io.reject.clear();
         policy.configure(receiver);
         QVERIFY(policy.sync(io, true)["audioAccepted"].toBool());
-        policy.deviceChanged = true;
+        io.values["current-ao"] = "other";
         QCOMPARE(policy.sync(io, true)["audioDecision"].toString(), "device-unconfirmed");
         QCOMPARE(io.read("audio-spdif"), "");
+        io.values["current-ao"] = "wasapi";
+        QVERIFY(!policy.sync(io, true)["audioAccepted"].toBool());
     }
 
     void realCore()
@@ -250,7 +417,7 @@ private Q_SLOTS:
             {
                 if (qstrcmp(key, "audio-device") == 0)
                     return receiver.device;
-                if (qstrcmp(key, "current-ao") == 0)
+                if (qstrcmp(key, "current-ao") == 0 && Core::read(key) == "null")
                     return "wasapi";
                 return Core::read(key);
             }
@@ -264,6 +431,8 @@ private Q_SLOTS:
         QVERIFY(mpv_command(io.handle, args) >= 0);
         QTRY_COMPARE(io.Core::read("current-ao"), "null");
         const auto track = io.read("aid");
+        const auto channels = io.read("audio-out-params/channel-count");
+        QVERIFY(channels.toInt() > 0);
         MpvOutput::Policy policy;
         policy.configure(receiver);
         auto format = [&] { return policy.sync(io, true)["audioFormat"].toString(); };
@@ -276,6 +445,20 @@ private Q_SLOTS:
         QVERIFY(io.write("volume", "100"));
         QTRY_COMPARE(format(), "spdif-ac3");
         qInfo() << "Volume 100:" << format();
+        // Make the null sink refuse AC-3 by forcing its actual format to
+        // float. mpv can either retry PCM itself or leave the AO unopened.
+        QVERIFY(io.write("ao-null-format", "float"));
+        QVERIFY(io.write("aid", "no"));
+        QVERIFY(io.write("aid", track));
+        QTRY_COMPARE(policy.sync(io, true)["audioDecision"].toString(), "pcm-fallback");
+        QTRY_COMPARE(format(), "float");
+        QCOMPARE(io.read("aid"), track);
+        QCOMPARE(io.read("audio-spdif"), "");
+        QCOMPARE(io.read("audio-out-params/channel-count"), channels);
+        policy.refreshDevices();
+        QCOMPARE(policy.sync(io, true)["audioOutput"].toString(), "pcm");
+        const double position = io.read("time-pos").toDouble();
+        QTRY_VERIFY(io.read("time-pos").toDouble() > position);
         policy.configure({"default", {}, {}});
         QTRY_VERIFY(!format().isEmpty() && !format().startsWith("spdif-"));
         QCOMPARE(io.read("aid"), track);
@@ -366,14 +549,18 @@ private Q_SLOTS:
         auto value = [&](const char *key) { return item->outputStatus().value(key).toString(); };
         QTRY_COMPARE(value("videoDecision"), "tone-map");
         QTRY_VERIFY(item->decodedWidth() > 0 && item->position() > 0.2);
+        QCOMPARE(item->playbackStat("videoTransfer").toString(), "pq");
+        QCOMPARE(item->getProperty("dither").toString(), "fruit");
         QCOMPARE(item->getProperty("target-trc").toString(), "bt.1886");
         item->applyPlaybackProfile();
         QTRY_COMPARE(item->getProperty("hdr-compute-peak").toString(), "auto");
+        QTRY_COMPARE(item->getProperty("dither").toString(), "fruit");
         QTRY_COMPARE(item->getProperty("target-prim").toString(), "bt.709");
         item->loadFile(sdr);
         QTRY_COMPARE(value("videoDecision"), "sdr-source");
         QCOMPARE(item->getProperty("target-trc").toString(), "auto");
         QCOMPARE(item->getProperty("hdr-compute-peak"), QVariant(false));
+        QCOMPARE(item->getProperty("dither"), QVariant(false));
         QTRY_VERIFY(item->decodedWidth() > 0 && item->position() > 0.2);
         item->stopPlayback();
         QTRY_COMPARE(value("videoDecision"), "idle");

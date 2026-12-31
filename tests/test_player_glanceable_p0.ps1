@@ -51,10 +51,12 @@ Assert-Contains $player 'function mpvClean' "mpvProperty reads must be sanitized
 Assert-Contains $player 'ErrorReturn' "Sanitizer must reject error-wrapped QVariant strings."
 Assert-Contains $player 'property string nowClock' "Player must hold a live wall clock."
 Assert-Contains $player 'id: nowClockLabel' "The wall clock must render in the chrome."
-Assert-Contains $player 'root.mpvClean("video-codec")' "Quality line must read codecs through the sanitizer."
-# The mpv allowlist must permit channels + HDR transfer for the quality line.
+Assert-Contains $player 'root.mpvClean("videoCodec")' "Quality line must read the typed video codec through the sanitizer."
+Assert-Contains $player 'var videoReady = mpv.decodedHeight > 0' "Source video metadata must refresh on first-frame readiness even if playback opens paused."
+Assert-Contains $player 'track["demux-channels"]' "Audio labels must prefer a source layout over counts."
+Assert-Contains $player 'var audio = root.selectedAudioRow()' "The pause card must follow the selected soundtrack."
+# The quality line must read the source transfer even when Output is closed.
 $mpvcpp = Get-Content (Join-Path $root "native/player/mpvitem.cpp") -Raw
-Assert-Contains $mpvcpp 'audio-params/channel-count' "mpv allowlist must permit channel-count."
-Assert-Contains $mpvcpp 'video-params/transfer' "mpv allowlist must permit the HDR transfer."
+Assert-Contains $mpvcpp 'QStringLiteral("videoTransfer")) key = QStringLiteral("video-params/gamma")' "Read the actual source transfer property, independent of the renderer target."
 
 Write-Host "PASS: glanceable-truth contracts hold."

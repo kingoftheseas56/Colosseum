@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QMap>
 #include <QStringList>
 #include <QVariantMap>
@@ -132,23 +133,49 @@ inline bool hdr(const QString &gamma)
 class Policy {
     Request request;
     Overrides video;
+    Overrides dither;
     Overrides route;
     QVariantMap devices;
     bool refresh = true;
     bool routePending = true;
     QString routeFailure;
     bool ownsAudio = false;
+    bool confirmed = false;
     QString audioFailure;
     QString lastTrack;
+    QString restoreTrack;
+    QElapsedTimer missingOutput;
 
 public:
     bool deviceChanged = false;
     void refreshDevices() { refresh = true; }
     bool managesAudio() const { return ownsAudio; }
 
+    // A parked PCM device may need a fresh connection. If the first
+    // reselection fails, retry only while our own deselection is still active.
+    template<class IO>
+    static bool refreshPcm(IO &io)
+    {
+        const auto track = io.read("aid");
+        const auto encoded = io.read("audio-spdif");
+        if (track.toInt() <= 0 || encoded.isNull() || !encoded.isEmpty())
+            return true;
+        if (reopen(io, track))
+            return true;
+        return io.read("aid") == "no" && io.write("aid", track) && io.read("aid") == track;
+    }
+
     void configure(const Request &next)
     {
+        // A picture-only change does not rearm the same receiver. Reapplying
+        // the same request still allows an explicit retry of the audio route.
+        if (request.video != next.video && request.device == next.device && request.codecs == next.codecs) {
+            request.video = next.video;
+            return;
+        }
         routePending = true;
+        if (request.device != next.device)
+            confirmed = false;
         request = next;
         deviceChanged = false;
         audioFailure.clear();
@@ -191,8 +218,13 @@ public:
             }
         }
         const auto failure = video.update(io, wanted);
+        // The low-cost playback profile disables dithering. Restore mpv's
+        // normal dither for an explicit HDR conversion, then give it back on
+        // SDR or default playback. An unsupported dither must not undo mapping.
+        const bool converting = failure.isEmpty() && !wanted.isEmpty();
+        dither.update(io, converting ? Options{{"dither", "fruit"}} : Options{});
         result["videoDecision"] = failure.isEmpty() ? decision : failure;
-        result["videoAccepted"] = failure.isEmpty() && !wanted.isEmpty();
+        result["videoAccepted"] = converting;
         result["vo"] = vo;
         result["gpuContext"] = context;
         result["sourceGamma"] = source;
@@ -200,12 +232,19 @@ public:
         result["targetGamma"] = source.isEmpty() ? QString() : io.read("video-target-params/gamma");
         // Enumeration may query hardware. Only repeat it on a device-list event.
         if (refresh) {
-            devices = io.devices();
+            const auto next = io.devices();
+            // A duplicate notification, a window restore or a change to an
+            // unrelated endpoint says nothing about this receiver.
+            if (confirmed && next.value(request.device) != devices.value(request.device))
+                deviceChanged = true;
+            devices = next;
             refresh = false;
             routePending = true;
         }
         result["devices"] = devices;
         const bool named = devices.contains(request.device);
+        if (confirmed && (!named || io.read("audio-device") != request.device))
+            deviceChanged = true;
         if (routePending) {
             // Never transfer an encoded stream to another endpoint.
             if (ownsAudio && (!named || io.read("audio-device") != request.device))
@@ -215,8 +254,15 @@ public:
                 Options desired;
                 if (named)
                     desired.insert("audio-device", request.device);
+                const bool retrying = routeFailure == "restore-failed:audio-device";
                 routeFailure = route.update(io, desired);
-                routePending = false;
+                // The endpoint may have been selected before we took over.
+                // In that case there is no previous route to restore.
+                if (!named && !request.device.isEmpty() && request.device != "auto"
+                    && io.read("audio-device") == request.device && routeFailure.isEmpty()
+                    && (!io.write("audio-device", "auto") || io.read("audio-device") != "auto"))
+                    routeFailure = "restore-failed:audio-device";
+                routePending = !retrying && routeFailure == "restore-failed:audio-device";
             }
         }
         const auto device = io.read("audio-device");
@@ -225,40 +271,64 @@ public:
         const auto reason = audio(io, loaded, selected);
         result["receiverAvailable"] = selected && reason != "unmanaged-spdif"
             && supported(io.read("current-ao"), device);
+        if (result["receiverAvailable"].toBool() && !deviceChanged && !request.codecs.isEmpty())
+            confirmed = true;
         result["deviceChanged"] = deviceChanged;
         result["audioDecision"] = reason;
         result["audioAccepted"] = reason == "allow-listed";
+        result["awaitingAudio"] = missingOutput.isValid();
+        result["audioWaitTrack"] = missingOutput.isValid() ? lastTrack : QString();
         result["ao"] = loaded ? io.read("current-ao") : QString();
         result["deviceOption"] = io.read("audio-device");
         result["spdifOption"] = io.read("audio-spdif");
-        const auto format = loaded ? io.read("audio-out-params/format") : QString();
+        const auto format = loaded && io.read("aid").toInt() > 0 && !result["ao"].toString().isEmpty()
+            ? io.read("audio-out-params/format") : QString();
         result["audioFormat"] = format;
         // A successful option can still yield PCM after mpv's AO fallback.
         // Report only the format delivered to the AO, never receiver lock.
-        result["audioOutput"] = format.isEmpty() ? "unknown"
-            : format.startsWith("spdif-") ? "encoded" : "pcm";
+        result["audioOutput"] = format.startsWith("spdif-") ? "encoded"
+            : pcm(format) ? "pcm" : "unknown";
         return result;
     }
 
 private:
+    static bool pcm(const QString &format)
+    {
+        static const QStringList formats{"u8", "s16", "s32", "s64", "float", "double",
+                                         "u8p", "s16p", "s32p", "s64p", "floatp", "doublep"};
+        return formats.contains(format);
+    }
+
     template<class IO>
     QString audio(IO &io, bool loaded, bool selected)
     {
+        if (!restoreTrack.isEmpty()) {
+            // Retry a failed restore once, only if our own deselection is
+            // still in effect. Never carry a track ID across files.
+            const auto pending = restoreTrack;
+            restoreTrack.clear();
+            if (loaded && io.read("aid") == "no"
+                && (!io.write("aid", pending) || io.read("aid") != pending))
+                return "track-restore-failed";
+        }
         if (!ownsAudio && request.codecs.isEmpty())
             return "default";
         const auto track = loaded ? io.read("aid") : QString();
         if (track != lastTrack) {
             lastTrack = track;
             audioFailure.clear();
+            missingOutput.invalidate();
         }
         const auto device = io.read("audio-device");
         if (!selected || device != request.device)
             deviceChanged = true;
         const auto current = io.read("audio-spdif");
-        if (current.isNull() || (!ownsAudio && !current.isEmpty()))
+        if (current.isNull() || (!ownsAudio && !current.isEmpty())) {
+            missingOutput.invalidate();
             return "unmanaged-spdif";
+        }
         const auto ao = io.read("current-ao");
-        if (ownsAudio && !ao.isEmpty() && !supported(ao, device))
+        if ((ownsAudio || confirmed) && !ao.isEmpty() && !supported(ao, device))
             deviceChanged = true;
         const auto codec = loaded ? io.read("current-tracks/audio/codec") : QString();
 
@@ -277,6 +347,27 @@ private:
             reason = "codec-unconfirmed";
         else if (!ownsAudio && !supported(ao, device))
             reason = "output-unavailable";
+
+        if (reason.isEmpty() && ownsAudio && ao.isEmpty()) {
+            // A refused stream can leave no AO, no decoder format and
+            // no more events. Allow normal reconfiguration to finish,
+            // then reopen once as PCM on the controller's delayed sync.
+            if (!missingOutput.isValid())
+                missingOutput.start();
+            if (missingOutput.elapsed() < 1500)
+                return "allow-listed";
+            audioFailure = "pcm-fallback";
+            reason = audioFailure;
+        }
+        missingOutput.invalidate();
+        if (reason.isEmpty() && ownsAudio && !ao.isEmpty() && pcm(io.read("audio-out-params/format"))
+            && pcm(io.read("audio-params/format"))) {
+            // mpv retries a refused bitstream as decoded audio. The AO alone
+            // can still show the previous format during decoder startup.
+            // Keep successful PCM playing and suppress retries on this track.
+            audioFailure = "pcm-fallback";
+            return clearAudio(io) ? audioFailure : QStringLiteral("restore-failed:audio-spdif");
+        }
 
         const auto desired = reason.isEmpty() ? request.codecs.join(',') : QStringLiteral("");
         if (current != desired || (ownsAudio && current.isEmpty())) {
@@ -297,8 +388,11 @@ private:
             if (track.toInt() > 0 && !reopen(io, track)) {
                 audioFailure = "reopen-failed";
                 const bool cleared = clearAudio(io);
-                if (!io.write("aid", track) || io.read("aid") != track)
+                if (!io.write("aid", track) || io.read("aid") != track) {
+                    if (cleared && io.read("aid") == "no")
+                        restoreTrack = track;
                     return "track-restore-failed";
+                }
                 if (!cleared)
                     return "restore-failed:audio-spdif";
                 return audioFailure;

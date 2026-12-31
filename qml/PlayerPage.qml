@@ -838,6 +838,7 @@ Item {
             "lang": track.lang || "",
             "codec": track.codec || "",
             "channels": track.channels || "",
+            "layout": root.trackChannels(track),
             "default": !!track.default,
             "selected": !!track.selected,
             // Tier 2 rich rows (2026-07-20): what this track actually carries.
@@ -863,8 +864,15 @@ Item {
         return c.length ? c.toUpperCase() : ""
     }
     function trackChannels(track) {
+        // Audio output can report the transport count. Use the track's
+        // demuxed layout when available and show only a count otherwise.
+        var layout = String(track["demux-channels"] || "").toLowerCase()
+        if (layout === "mono") return "1.0"
+        if (layout === "stereo") return "2.0"
+        var known = layout.match(/^(\d+\.\d+(?:\.\d+)?)(?:\([^)]*\))?$/)
+        if (known) return known[1]
         var n = Number(track["demux-channel-count"] || track.channels || 0)
-        return n > 0 ? root.channelLabel(n) : ""
+        return n > 0 ? qsTr("%1 ch").arg(n) : ""
     }
     function trackBitrate(track) {
         var b = Number(track["demux-bitrate"] || 0)
@@ -2976,8 +2984,8 @@ Item {
     // Windows can kill our idle audio stream while parked (see audio-stream-silence in
     // mpvitem.cpp); if that still slips through, resuming plays video with NO sound and no
     // way back short of an app restart. Rebuilding the audio chain (drop track, re-pick the
-    // same one) forces a fresh device connection. Cheap (~100ms, same track, paused), so run
-    // it on every un-minimize rather than trying to detect a dead device mpv won't report.
+    // same one) forces a fresh PCM connection. Native playback checks the named
+    // receiver first so a healthy encoded stream survives a window restore.
     function healAudio() {
         if (!root.fileReady || !root.supportsPlayerCapability("audioOutputRefresh"))
             return
@@ -4839,25 +4847,27 @@ Item {
     // from mpv (sanitized), inline lettering (no chips — transparent tablets read cheap).
     function pauseQualityLine() {
         var out = []
-        var h = Number(root.mpvClean("height"))
-        if (h > 0) out.push(h + "p")
-        var vc = root.mpvClean("videoCodec").split(" ")[0]
-        if (vc.length) out.push(vc.toUpperCase())
-        var ac = root.mpvClean("audioCodec").split(" ")[0]
-        if (ac.length) out.push(ac.toUpperCase())
-        var ch = Number(root.mpvClean("audioChannelCount"))
-        if (ch > 0) out.push(root.channelLabel(ch))
-        var transfer = root.mpvClean("videoTransfer").toLowerCase()
-        if (transfer.indexOf("pq") >= 0 || transfer.indexOf("smpte2084") >= 0) out.push("HDR")
-        else if (transfer.indexOf("hlg") >= 0) out.push("HLG")
+        // File load and pause can precede the first decoded frame. Observe
+        // its readiness so the video metadata updates even while paused.
+        var videoReady = mpv.decodedHeight > 0
+        if (videoReady) {
+            var h = Number(root.mpvClean("height"))
+            if (h > 0) out.push(h + "p")
+            var vc = root.mpvClean("videoCodec").split(" ")[0]
+            if (vc.length) out.push(vc.toUpperCase())
+        }
+        var audio = root.selectedAudioRow()
+        if (audio) {
+            var ac = root.trackCodecLabel(audio)
+            if (ac.length) out.push(ac)
+            if (audio.layout) out.push(audio.layout)
+        }
+        if (videoReady) {
+            var transfer = root.mpvClean("videoTransfer").toLowerCase()
+            if (transfer === "pq" || transfer === "smpte2084") out.push("HDR")
+            else if (transfer === "hlg") out.push("HLG")
+        }
         return out.join("  ·  ")
-    }
-    function channelLabel(n) {
-        if (n >= 8) return "7.1"
-        if (n >= 6) return "5.1"
-        if (n >= 3) return (n - 1) + ".1"
-        if (n === 2) return "2.0"
-        return "1.0"
     }
     // Lazy plot/episode-name hydration — one call per media, generation-guarded so a
     // late callback for a since-switched source is dropped.
@@ -4894,9 +4904,12 @@ Item {
             })
         }
     }
-    function clearStreamPreview() {
+    function clearStreamPreview(newSession) {
         if (!PlatformRuntime.android && !mpv.currentUrl.toString().startsWith("file:")) {
-            seekThumbs.reset()
+            // A seek invalidates the frame in flight, not frames already
+            // captured from this stream. Reloads (even the same URL) do both.
+            if (newSession || typeof seekThumbs.cancelSample !== "function") seekThumbs.reset()
+            else seekThumbs.cancelSample()
             root.hoverThumbUrl = ""
             root.hoverThumbBucket = -1
             frameSampler.previous = -1
@@ -5020,7 +5033,7 @@ Item {
             root.hoverThumbBucket = -1
         }
         onFileStarted: {
-            root.clearStreamPreview()
+            root.clearStreamPreview(true)
             root.playbackEnded = false
             root.starting = true
             root.statusMsg = "Buffering..."
@@ -5147,7 +5160,7 @@ Item {
             root.handlePlaybackIssue(code, message)
         }
         onEndFile: function(reason) {
-            root.clearStreamPreview()
+            root.clearStreamPreview(true)
             if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
                 RuntimeDiary.record("playback", { world: "Theatre", action: "endFile", state: String(reason) })
             root.starting = reason === "error" && root.homeReconnectWaiting
@@ -7312,7 +7325,8 @@ Item {
                 }
                 Text {
                     width: parent.width
-                    text: root.pauseQualityLine()
+                    objectName: "theatrePauseQuality"
+                    text: root.fileReady && mpv.pause ? root.pauseQualityLine() : ""
                     visible: text.length > 0
                     color: theme.inkDimmer
                     font.family: theme.hud; font.pixelSize: 11; font.letterSpacing: 2

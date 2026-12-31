@@ -189,7 +189,12 @@ public:
     Q_INVOKABLE bool configureOutput(const QString &video, const QString &device,
                                      const QStringList &codecs);
     Q_PROPERTY(QVariantMap outputStatus READ outputStatus NOTIFY outputStatusChanged)
-    QVariantMap outputStatus() const { return m_outputStatus; }
+    QVariantMap outputStatus() const {
+        auto status = m_outputStatus;
+        status.insert(m_displayStatus);
+        return status;
+    }
+    Q_INVOKABLE void refreshDisplay();
     Q_INVOKABLE void refreshAudioOutput();
     Q_INVOKABLE QVariant playbackStat(const QString &name);
     Q_INVOKABLE void seekExact(double value);
@@ -280,6 +285,9 @@ private:
     void setupConnections();
     void syncOutput();
     QVariantMap m_outputStatus;
+    QVariantMap m_displayStatus;
+    QPointer<QWindow> m_displayHost;
+    quint64 m_displaySerial{0};
     bool m_outputConfigured{false};
     void handlePlaybackEvent(const mpv_event &event);
     void emitNativePlaybackEvent(const QString &kind, qint64 entryId,
@@ -359,7 +367,7 @@ private:
         quint64 reopenSeekSerial{0};
         std::shared_ptr<MpvOutput::Policy> output;
         QVariantMap lastOutput;
-        bool haveDeviceList{false};
+        quint64 audioWaitSerial{0};
         // Also fences a running direct adapter against derived destruction.
         QMutex lifetime;
         MpvItem *target{nullptr};

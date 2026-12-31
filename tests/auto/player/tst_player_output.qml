@@ -15,6 +15,8 @@ TestCase {
         property string loudnessMode: "off"
         property string outputPreferencesJson: "{}"
         property var calls: []
+        property int displayRefreshes: 0
+        function refreshDisplay() { displayRefreshes++ }
         function configureOutput(video, device, codecs) {
             calls.push({video, device, codecs})
             return true
@@ -43,6 +45,7 @@ TestCase {
     }
     function init() {
         backend.calls = []
+        backend.displayRefreshes = 0
         backend.outputPreferencesJson = "{}"
         backend.outputStatus = {}
         backend.loudnessMode = "off"
@@ -52,6 +55,7 @@ TestCase {
         verify(menu)
         mouseClick(menu)
         tryCompare(menu, "panelOpen", true)
+        compare(backend.displayRefreshes, 0)
         const toggle = findChild(this, "playerOutputToggle")
         verify(toggle)
         mouseClick(toggle)
@@ -64,11 +68,58 @@ TestCase {
         hdr.forceActiveFocus()
         keyClick(Qt.Key_Return)
         compare(backend.calls[backend.calls.length - 1].video, "hdr")
+        const chosen = findChild(menu.popup, "playerOutput__video")
+        tryCompare(chosen, "activeFocus", true)
+        compare(chosen.value, "Automatic HDR")
+        backend.outputStatus = {targetGamma: "gamma2.2", videoDecision: "auto-target", audioOutput: "pcm"}
+        compare(findChild(menu.popup, "playerOutputStatus").text, "SDR target · PCM")
+        verify(chosen.activeFocus)
+        keyClick(Qt.Key_Return)
+        tryCompare(findChild(menu.popup, "playerOutput_video_default"), "activeFocus", true)
+        keyClick(Qt.Key_Escape)
+        tryCompare(findChild(menu.popup, "playerOutput__video"), "activeFocus", true)
+        verify(menu.panelOpen)
         mouseClick(toggle)
         tryCompare(menu, "showOutput", false)
+        menu.panelOpen = false
+        const callCount = backend.calls.length
+        mouseClick(menu)
+        tryCompare(menu, "panelOpen", true)
+        compare(backend.displayRefreshes, 1)
+        compare(backend.calls.length, callCount)
+    }
+    function test_observed_output() {
+        const panel = createTemporaryObject(component, this)
+        verify(panel)
+        panel.select("video", "hdr")
+        const video = findChild(panel, "playerOutput__video")
+        const status = findChild(panel, "playerOutputStatus")
+        backend.outputStatus = {sourceGamma: "pq", videoDecision: "auto-target", displayHdr: "unknown",
+                                displayHdrCapable: true, displayBits: 10, displayHz: 60, audioOutput: "unknown"}
+        compare(video.value, "Automatic HDR")
+        compare(status.text, "Target unknown · Audio unknown")
+        backend.outputStatus = Object.assign({}, backend.outputStatus, {
+            targetGamma: "gamma2.2", displayHdr: "sdr", audioOutput: "pcm"})
+        compare(status.text, "SDR target · Display in SDR · PCM")
+        backend.outputStatus = Object.assign({}, backend.outputStatus, {displayHdr: "hdr"})
+        compare(status.text, "SDR target · Display in HDR · PCM")
+        backend.outputStatus = {targetGamma: "pq", displayHdr: "hdr", audioOutput: "encoded"}
+        compare(status.text, "PQ target · Display in HDR · Bitstream")
+        backend.outputStatus = {targetGamma: "hlg", displayHdr: "unknown", audioOutput: "pcm"}
+        compare(status.text, "HLG target · PCM")
+        panel.select("video", "sdr")
+        backend.outputStatus = {videoDecision: "tone-map", targetGamma: "unrecognized"}
+        compare(video.value, "Map HDR to SDR")
+        compare(status.text, "Target unknown · Audio unknown")
+        backend.outputStatus = {videoDecision: "rejected:target-trc", targetGamma: "pq"}
+        compare(video.value, "Mapping unavailable")
+        compare(status.text, "PQ target · Audio unknown")
+        backend.outputStatus = {}
+        compare(status.text, "Target unknown · Audio unknown")
+        compare(video.value, "Map HDR to SDR")
     }
     function test_short_window() {
-        backend.outputStatus = {audioOutput: "pcm", targetGamma: "bt.1886"}
+        backend.outputStatus = {audioOutput: "pcm", targetGamma: "bt.1886", displayHdr: "hdr"}
         const menu = createTemporaryObject(audioComponent, this, {popupTop: 74, panelHeight: 274, compactPanel: true})
         verify(menu)
         menu.panelOpen = true
@@ -77,7 +128,14 @@ TestCase {
         compare(menu.popup.y, 74)
         verify(menu.popup.y + menu.popup.height <= 348)
         const status = findChild(menu.popup, "playerOutputStatus")
+        compare(status.text, "SDR target · Display in HDR · PCM")
         tryVerify(() => status.mapToItem(menu.popup, 0, status.height).y <= menu.popup.height - 8)
+        width = 320
+        tryCompare(menu.popup, "width", 300)
+        backend.outputStatus = {displayHdr: "sdr", audioOutput: "unknown"}
+        compare(status.text, "Target unknown · Display in SDR · Audio unknown")
+        tryVerify(() => status.mapToItem(menu.popup, 0, status.height).y <= menu.popup.height - 8)
+        width = 420
         mouseClick(findChild(menu.popup, "playerOutput__sound"))
         verify(menu.popup.y + menu.popup.height <= 348)
     }
@@ -97,7 +155,34 @@ TestCase {
         compare(backend.calls[backend.calls.length - 1].codecs.length, 0)
         panel.select("formats", "enable")
         compare(backend.calls[backend.calls.length - 1].codecs.join(","), "ac3")
-        compare(panel.outputSummary(), "SDR mapping  ·  PCM")
+        const passthrough = findChild(panel, "playerOutput__formats")
+        backend.outputStatus = Object.assign({}, backend.outputStatus, {
+            audioDecision: "allow-listed", audioAccepted: true, audioFormat: "float", deviceChanged: false})
+        compare(passthrough.value, "Requested")
+        compare(panel.outputSummary(), "Target unknown · PCM")
+        backend.outputStatus = Object.assign({}, backend.outputStatus, {
+            audioDecision: "pcm-fallback", audioAccepted: false})
+        compare(passthrough.value, "PCM fallback")
+        compare(panel.outputSummary(), "Target unknown · PCM")
+        const beforeRepeat = backend.calls.length
+        panel.page = "video"
+        panel.select("video", panel.video)
+        compare(panel.page, "")
+        panel.page = "device"
+        panel.select("device", panel.device)
+        compare(panel.page, "")
+        compare(backend.calls.length, beforeRepeat)
+        compare(passthrough.value, "PCM fallback")
+        backend.outputStatus = Object.assign({}, backend.outputStatus, {
+            audioDecision: "allow-listed", audioAccepted: true, audioOutput: "encoded", audioFormat: "spdif-ac3"})
+        compare(passthrough.value, "AC-3")
+        compare(panel.outputSummary(), "Target unknown · Bitstream")
+        backend.outputStatus = Object.assign({}, backend.outputStatus, {audioFormat: "spdif-dtshd"})
+        compare(passthrough.value, "DTS-HD")
+        const callCount = backend.calls.length
+        backend.outputStatus = Object.assign({}, backend.outputStatus, {deviceChanged: false, displayHdr: "sdr"})
+        verify(panel.armed)
+        compare(backend.calls.length, callCount)
         panel.select("sound", "night")
         compare(backend.calls[backend.calls.length - 1].codecs.length, 0)
         verify(!findChild(panel, "playerOutput__formats").enabled)
@@ -105,6 +190,7 @@ TestCase {
         panel.select("formats", "enable")
         backend.outputStatus = Object.assign({}, backend.outputStatus, {deviceChanged:true})
         verify(!panel.armed)
+        compare(passthrough.value, "Enable…")
         panel.select("video", "hdr")
         compare(backend.calls[backend.calls.length - 1].codecs.length, 0)
         const restored = createTemporaryObject(component, this)

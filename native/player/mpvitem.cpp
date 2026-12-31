@@ -18,6 +18,7 @@
 #include <QQuickWindow>
 #include <QSet>
 #include <QThread>
+#include <QThreadPool>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QStandardPaths>
@@ -29,6 +30,7 @@
 
 #include "mpvproperties.h"
 #include "http_header_fields.h"
+#include "mpvdisplay.h"
 
 #ifdef COLOSSEUM_MPV_X11
 #include <QGuiApplication>
@@ -231,10 +233,11 @@ public:
     void watchOutput()
     {
         for (const char *key : {"current-vo", "current-gpu-context", "video-params/gamma", "video-target-params/gamma",
-                                "vid", "aid", "current-tracks/audio/codec", "audio-device", "current-ao", "audio-out-params/format",
+                                "vid", "aid", "current-tracks/audio/codec", "audio-device", "current-ao",
+                                "audio-params/format", "audio-out-params/format",
                                 "volume", "volume-gain", "speed", "pitch", "mute", "af", "lavfi-complex",
                                 "replaygain", "replaygain-fallback",
-                                "audio-spdif", "hdr-compute-peak"}) {
+                                "audio-spdif", "hdr-compute-peak", "dither"}) {
             if (mpv_observe_property(m_client, 0, key, MPV_FORMAT_STRING) < 0)
                 qWarning() << "[player] unavailable output observation" << key;
         }
@@ -439,6 +442,11 @@ bool MpvItem::enableNativeVideo(QWindow *host)
     bool enabled = false;
     QMetaObject::invokeMethod(this, "enableNativeD3D11", Qt::DirectConnection,
                               Q_RETURN_ARG(bool, enabled), Q_ARG(QWindow *, host));
+    if (enabled) {
+        m_displayHost = host;
+        connect(host, &QWindow::screenChanged, this, &MpvItem::refreshDisplay, Qt::UniqueConnection);
+        refreshDisplay();
+    }
     return enabled;
 #else
     return false;
@@ -555,14 +563,8 @@ void MpvItem::handlePlaybackEvent(const mpv_event &event)
         }, Qt::QueuedConnection);
         return;
     }
-    if (state.output && event.event_id == MPV_EVENT_PROPERTY_CHANGE && event.reply_userdata == 1) {
-        // First notification is the initial snapshot. Hotplug invalidates
-        // receiver confirmation even when the configured device name persists.
-        if (state.haveDeviceList)
-            state.output->deviceChanged = true;
-        state.haveDeviceList = true;
+    if (state.output && event.event_id == MPV_EVENT_PROPERTY_CHANGE && event.reply_userdata == 1)
         state.output->refreshDevices();
-    }
     if (state.output && (event.event_id == MPV_EVENT_PROPERTY_CHANGE
                          || event.event_id == MPV_EVENT_AUDIO_RECONFIG
                          || event.event_id == MPV_EVENT_PLAYBACK_RESTART))
@@ -1138,6 +1140,33 @@ void MpvItem::restoreVideoSurface()
     // MpvQt owns the desktop QQuickItem surface lifecycle.
 }
 
+void MpvItem::refreshDisplay()
+{
+#ifdef Q_OS_WIN
+    if (!m_outputConfigured)
+        return;
+    // Native video can have a different host from the Qt controls. Never
+    // create a window to inspect it or query the display driver on the GUI thread.
+    auto *host = m_displayHost ? m_displayHost.data() : static_cast<QWindow *>(window());
+    if (host && !m_displayHost)
+        connect(host, &QWindow::screenChanged, this, &MpvItem::refreshDisplay, Qt::UniqueConnection);
+    const auto hwnd = host && host->handle() ? quintptr(host->winId()) : 0;
+    const auto serial = ++m_displaySerial;
+    QThreadPool::globalInstance()->start([state = m_decodeEvents, hwnd, serial] {
+        const auto display = MpvDisplay::query(hwnd);
+        QMutexLocker lock(&state->lifetime);
+        if (auto *item = state->target) {
+            QMetaObject::invokeMethod(item, [item, serial, display] {
+                if (serial == item->m_displaySerial && display != item->m_displayStatus) {
+                    item->m_displayStatus = display;
+                    Q_EMIT item->outputStatusChanged();
+                }
+            }, Qt::QueuedConnection);
+        }
+    });
+#endif
+}
+
 bool MpvItem::configureOutput(const QString &video, const QString &device, const QStringList &codecs)
 {
     if (video != "default" && video != "hdr" && video != "sdr")
@@ -1148,6 +1177,7 @@ bool MpvItem::configureOutput(const QString &video, const QString &device, const
             return false;
     }
     m_outputConfigured = true;
+    refreshDisplay();
     const auto state = m_decodeEvents;
     QMetaObject::invokeMethod(mpvController(), [state, video, device, codecs] {
         QMutexLocker lock(&state->lifetime);
@@ -1180,6 +1210,21 @@ void MpvItem::syncOutput()
     status.insert(QStringLiteral("generation"), generation);
     if (status == state.lastOutput)
         return;
+    // A rejected bitstream can stall without producing another mpv event.
+    // Schedule one recheck per uninterrupted wait, fenced against a new file,
+    // successful startup and track changes.
+    if (status.value("awaitingAudio") != state.lastOutput.value("awaitingAudio")
+        || status.value("audioWaitTrack") != state.lastOutput.value("audioWaitTrack")
+        || status.value("generation") != state.lastOutput.value("generation")) {
+        const auto wait = ++state.audioWaitSerial;
+        if (status.value("awaitingAudio").toBool()) {
+            QTimer::singleShot(1600, Qt::PreciseTimer, mpvController(), [events = m_decodeEvents, generation, wait] {
+                QMutexLocker lock(&events->lifetime);
+                if (events->target && events->generation == generation && events->audioWaitSerial == wait)
+                    events->target->syncOutput();
+            });
+        }
+    }
     state.lastOutput = status;
     QMetaObject::invokeMethod(this, [this, generation, status] {
         if (generation == m_decodeGeneration && status != m_outputStatus) {
@@ -1203,31 +1248,26 @@ void MpvItem::applyPlaybackProfile()
 
 void MpvItem::refreshAudioOutput()
 {
-    if (m_outputConfigured) {
-        const auto state = m_decodeEvents;
-        auto *controller = mpvController();
-        QMetaObject::invokeMethod(controller, [state, controller] {
-            QMutexLocker lock(&state->lifetime);
-            if (!state->target || !state->output)
-                return;
-            // Revoking an active allow-list already reopens the track.
-            const bool reopening = state->output->managesAudio();
-            state->output->deviceChanged = true;
+    refreshDisplay();
+    const auto state = m_decodeEvents;
+    auto *controller = mpvController();
+    QMetaObject::invokeMethod(controller, [state, controller] {
+        QMutexLocker lock(&state->lifetime);
+        if (!state->target || !state->loaded)
+            return;
+        if (state->output) {
+            // Recheck the actual endpoint. Reopening a healthy receiver here
+            // would interrupt it, and a revoked bitstream already reopens.
+            const bool managed = state->output->managesAudio();
+            state->output->refreshDevices();
             state->target->syncOutput();
-            if (!reopening && state->loaded) {
-                MpvOutput::Core core{controller->mpv()};
-                const auto track = core.read("aid");
-                if (track.toInt() > 0 && core.write("aid", "no") && !core.write("aid", track))
-                    qWarning() << "[player] could not restore audio track" << track;
-            }
-        }, Qt::QueuedConnection);
-        return;
-    }
-    const QString aid = audioTrack();
-    if (aid.isEmpty())
-        return;
-    setProperty(MpvProperties::self()->AudioId, QStringLiteral("no"));
-    setProperty(MpvProperties::self()->AudioId, aid);
+            if (managed || state->output->managesAudio())
+                return;
+        }
+        MpvOutput::Core core{controller->mpv()};
+        if (!MpvOutput::Policy::refreshPcm(core))
+            qWarning() << "[player] could not refresh audio track";
+    }, Qt::QueuedConnection);
 }
 
 void MpvItem::seekExact(double value)
@@ -1389,8 +1429,8 @@ QVariant MpvItem::playbackStat(const QString &name)
     else if (name == QStringLiteral("bufferingPercent")) key = QStringLiteral("cache-buffering-state");
     else if (name == QStringLiteral("width")) key = QStringLiteral("width");
     else if (name == QStringLiteral("height")) key = QStringLiteral("height");
-    else if (name == QStringLiteral("audioChannelCount")) key = QStringLiteral("audio-params/channel-count");
-    else if (name == QStringLiteral("videoTransfer")) key = QStringLiteral("video-params/transfer");
+    else if (name == QStringLiteral("audioChannelCount")) key = QStringLiteral("current-tracks/audio/demux-channel-count");
+    else if (name == QStringLiteral("videoTransfer")) key = QStringLiteral("video-params/gamma");
     else return {};
     return mpvProperty(key);
 }
@@ -1418,9 +1458,11 @@ QVariant MpvItem::mpvProperty(const QString &name)
         QStringLiteral("cache-buffering-state"),
         QStringLiteral("width"),
         QStringLiteral("height"),
-        // Pause info card quality line (2026-07-20): channels + HDR transfer.
+        // Keep decoder channels available for audio diagnostics. Source
+        // metadata must not describe the output transport as the soundtrack.
         QStringLiteral("audio-params/channel-count"),
-        QStringLiteral("video-params/transfer"),
+        QStringLiteral("current-tracks/audio/demux-channel-count"),
+        QStringLiteral("video-params/gamma"),
     };
     const QString key = name.trimmed();
     if (!allowedStatsProperties.contains(key))

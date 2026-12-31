@@ -3,6 +3,7 @@
 #include "mpvitem.h"
 
 #include <QBuffer>
+#include <QPointer>
 #include <cmath>
 
 namespace {
@@ -32,7 +33,7 @@ qint64 SeekThumbnailer::bucketOf(double timeSec)
 }
 
 // Only the rendered video item, never a window grab or a read from the bridge.
-// One asynchronous readback at a time. The owner resets on discontinuities.
+// One asynchronous readback at a time. Cancel on seek, reset on load.
 void SeekThumbnailer::sample(QQuickItem *video, const QUrl &source, double timeSec, bool nativeSurface)
 {
     if (source.isLocalFile() || !std::isfinite(timeSec) || timeSec < 0)
@@ -56,14 +57,18 @@ void SeekThumbnailer::captureFrame(QQuickItem *video, const QUrl &source, qint64
     }
     if (m_capture || m_nativeCapture || m_cache.contains(bucket))
         return;
+    const auto generation = m_sampleGeneration;
+    const QPointer<QQuickItem> target(video);
     if (nativeSurface) {
         auto *player = qobject_cast<MpvItem *>(video);
         if (!player || player->currentUrl() != source || !player->requestVideoSample())
             return;
         m_nativeCapture = connect(player, &MpvItem::videoSampleReady, this,
-            [this, bucket](const QImage &image) {
+            [this, bucket, generation, target](const QImage &image) {
+                if (generation != m_sampleGeneration)
+                    return;
                 m_nativeCapture = {};
-                cacheSample(bucket, image);
+                cacheSample(target, bucket, image);
             }, Qt::SingleShotConnection);
         return;
     }
@@ -73,14 +78,26 @@ void SeekThumbnailer::captureFrame(QQuickItem *video, const QUrl &source, qint64
     m_capture = video->grabToImage(size);
     if (!m_capture)
         return;
-    connect(m_capture.data(), &QQuickItemGrabResult::ready, this, [this, bucket] {
+    connect(m_capture.data(), &QQuickItemGrabResult::ready, this, [this, bucket, generation, target] {
+        if (generation != m_sampleGeneration)
+            return;
         auto capture = std::move(m_capture);
-        cacheSample(bucket, capture->image());
+        cacheSample(target, bucket, capture->image());
     });
 }
 
-void SeekThumbnailer::cacheSample(qint64 bucket, const QImage &image)
+void SeekThumbnailer::cacheSample(QQuickItem *video, qint64 bucket, const QImage &image)
 {
+    if (!video)
+        return;
+    // A delayed readback can cross a bucket even without an explicit seek.
+    // Both player properties below are cached by the playback observer.
+    if (auto *player = qobject_cast<MpvItem *>(video); player && bucket != glassBucket) {
+        const double now = player->position();
+        if (player->currentUrl() != m_source || player->coreSeeking()
+            || !std::isfinite(now) || now < 0 || bucketOf(now) != bucket)
+            return;
+    }
     QByteArray bytes;
     QBuffer buffer(&bytes);
     // Discard detail before handing the scene colours to the controls window.
@@ -91,8 +108,12 @@ void SeekThumbnailer::cacheSample(qint64 bucket, const QImage &image)
             Q_EMIT glassReady(m_source, QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64()));
         return;
     }
-    if (image.isNull() || !buffer.open(QIODevice::WriteOnly)
-        || !image.save(&buffer, "JPEG", 75) || bytes.size() > 65536)
+    // Qt grabs use physical pixels on high-DPI screens. Keep the same
+    // thumbnail size and memory bound as native capture at every scale.
+    const auto thumbnail = image.width() > 320 || image.height() > 240
+        ? image.scaled(320, 240, Qt::KeepAspectRatio, Qt::SmoothTransformation) : image;
+    if (thumbnail.isNull() || !buffer.open(QIODevice::WriteOnly)
+        || !thumbnail.save(&buffer, "JPEG", 75) || bytes.size() > 65536)
         return;
     const auto url = QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64());
     m_cache.insert(bucket, new QString(url));
@@ -150,14 +171,20 @@ const QString *SeekThumbnailer::nearestCached(qint64 bucket) const
     return nullptr;
 }
 
-void SeekThumbnailer::reset()
+void SeekThumbnailer::cancelSample()
 {
+    ++m_sampleGeneration; // A queued callback can outlive disconnect().
     disconnect(m_nativeCapture);
     m_nativeCapture = {};
     if (m_capture)
         m_capture->disconnect(this);
     m_capture.clear();
     m_hover = -1;
+}
+
+void SeekThumbnailer::reset()
+{
+    cancelSample();
     killJob();
     m_pendingBucket = -1;
     m_cache.clear();

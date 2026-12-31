@@ -20,6 +20,7 @@ public:
     ~SeekThumbnailer() override;
 
     Q_INVOKABLE void request(const QUrl &source, double timeSec);
+    Q_INVOKABLE void cancelSample();
     Q_INVOKABLE void reset();
     Q_INVOKABLE void sample(QQuickItem *video, const QUrl &source, double timeSec, bool nativeSurface = false);
     Q_INVOKABLE void sampleGlass(QQuickItem *video, const QUrl &source, bool nativeSurface);
@@ -31,7 +32,7 @@ Q_SIGNALS:
 private:
     static qint64 bucketOf(double timeSec);
     void captureFrame(QQuickItem *video, const QUrl &source, qint64 bucket, bool nativeSurface);
-    void cacheSample(qint64 bucket, const QImage &image);
+    void cacheSample(QQuickItem *video, qint64 bucket, const QImage &image);
     QMetaObject::Connection m_nativeCapture;
     void startJob(qint64 bucket);
     void killJob();
@@ -39,6 +40,7 @@ private:
     const QString *nearestCached(qint64 bucket) const;
 
     QSharedPointer<QQuickItemGrabResult> m_capture;
+    quint64 m_sampleGeneration = 0;
     qint64 m_hover = -1;
     QUrl m_source;
     QCache<qint64, QString> m_cache { 128 };

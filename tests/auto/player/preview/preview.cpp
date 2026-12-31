@@ -68,10 +68,34 @@ int main(int argc, char **argv)
     assert(result.isEmpty() && last == 800);
     thumbs.request(stream, 5);
     assert(!result.isEmpty());
+    const QString played = result;
+    thumbs.request(stream, 10);
     thumbs.sample(&video, stream, 10);
+    thumbs.cancelSample();
+    for (int i = 0; i < 40; ++i) pump();
+    assert(result.isEmpty());
+    thumbs.request(stream, 9.999);
+    assert(last == 5 && result == played);
+    thumbs.request(stream, 10);
+    assert(last == 10 && result.isEmpty());
+
+    // Playback resumes at the previous hover. Sampling must not reopen it.
+    thumbs.cancelSample();
+    thumbs.sample(&video, stream, 10);
+    for (int i = 0; i < 40; ++i) pump();
+    assert(result.isEmpty());
+    thumbs.request(stream, 10);
+    assert(!result.isEmpty());
+
+    // Reloading even the identical URL invalidates both history and pending work.
+    thumbs.sample(&video, stream, 15);
     thumbs.reset();
     thumbs.request(stream, 10);
+    assert(result.isEmpty());
+    thumbs.request(stream, 15);
     for (int i = 0; i < 40; ++i) pump();
+    assert(result.isEmpty());
+    thumbs.request(stream, 15);
     assert(result.isEmpty());
     for (int i = 0; i <= 128; ++i) capture(i * 5);
     thumbs.request(stream, 0);
@@ -84,5 +108,5 @@ int main(int argc, char **argv)
     for (int i = 0; i < 40; ++i) pump();
     thumbs.request(stream, 700);
     assert(result.isEmpty());
-    puts("PASS JPEG pixels, 10000 hovers, miss, reset, 128-entry eviction, source change");
+    puts("PASS JPEG pixels, 10000 hovers, miss, seek cancellation, same-URL reload, 128-entry eviction, source change");
 }

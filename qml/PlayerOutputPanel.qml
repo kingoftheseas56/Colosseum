@@ -41,6 +41,8 @@ Item {
     function ensureStarted() {
         if (!started && player)
             started = player.configureOutput(video, device, [])
+        else if (started && player && typeof player.refreshDisplay === "function")
+            player.refreshDisplay()
     }
     function apply() {
         settings.outputPreferencesJson = JSON.stringify({video, device, codecs})
@@ -57,8 +59,12 @@ Item {
     }
     function select(section, key) {
         if (section === "formats" && (!receiver || sound !== "off")) return
+        if ((section === "video" && key === video) || (section === "device" && key === device)) {
+            page = ""
+            return
+        }
         if (section === "video") video = key
-        if (section === "device" && key !== device) {
+        if (section === "device") {
             device = key
             codecs = []
             armed = false
@@ -75,18 +81,23 @@ Item {
         if (section !== "formats" || key === "enable") page = ""
     }
     function outputSummary() {
-        let videoText = ""
+        // Only readbacks belong here. A chosen policy or an HDR-capable
+        // display says nothing about the current video target.
         const gamma = status.targetGamma
-        if (gamma === "pq" || gamma === "hlg") videoText = qsTr("Target %1").arg(gamma.toUpperCase())
-        else if (gamma === "bt.1886" || gamma === "srgb") videoText = qsTr("SDR target")
-        else if (status.videoDecision === "tone-map") videoText = qsTr("SDR mapping")
-        else if (status.videoDecision === "auto-target") videoText = qsTr("Auto target")
-        else if (status.videoDecision === "sdr-source") videoText = qsTr("SDR source")
-        if (/^(rejected|restore-failed|renderer-unsupported)/.test(status.videoDecision))
-            videoText = qsTr("Mapping unavailable")
-        const audio = status.audioOutput === "encoded" ? qsTr("Encoded audio")
-                    : status.audioOutput === "pcm" ? "PCM" : ""
-        return [videoText, audio].filter(Boolean).join("  ·  ")
+        const sdr = ["bt.1886", "srgb", "gamma1.8", "gamma2.0", "gamma2.2",
+                     "gamma2.4", "gamma2.6", "gamma2.8"].includes(gamma)
+        const target = gamma === "pq" || gamma === "hlg" ? qsTr("%1 target").arg(gamma.toUpperCase())
+                     : sdr ? qsTr("SDR target") : qsTr("Target unknown")
+        const display = status.displayHdr === "hdr" ? qsTr("Display in HDR")
+                      : status.displayHdr === "sdr" ? qsTr("Display in SDR") : ""
+        const audio = status.audioOutput === "encoded" ? qsTr("Bitstream")
+                    : status.audioOutput === "pcm" ? "PCM" : qsTr("Audio unknown")
+        return [target, display, audio].filter(Boolean).join(" · ")
+    }
+    readonly property string encodedFormat: {
+        if (status.audioOutput !== "encoded") return ""
+        const format = String(status.audioFormat || "").replace(/^spdif-/, "")
+        return formats[format === "dtshd" ? "dts-hd" : format] || ""
     }
     readonly property string passthrough: !device ? qsTr("Select a device")
         : !receiver ? qsTr("Unavailable")
@@ -95,13 +106,16 @@ Item {
         : needsConfirmation ? qsTr("Enable…")
         : status.audioDecision === "processing" ? qsTr("Processing audio")
         : status.audioDecision === "codec-unconfirmed" ? qsTr("Other format")
-        : status.audioDecision === "allow-listed" ? qsTr("Enabled") : qsTr("Unavailable")
+        : status.audioDecision === "pcm-fallback" ? qsTr("PCM fallback")
+        : status.audioDecision === "allow-listed" ? encodedFormat || qsTr("Requested") : qsTr("Unavailable")
     readonly property var sections: ({"video": qsTr("Video"), "sound": qsTr("Sound"),
                                      "device": qsTr("Audio device"), "formats": qsTr("Passthrough")})
     readonly property var options: page === "video" ? videoLabels : page === "sound" ? sounds
         : page === "device" ? Object.assign({"": qsTr("Player default")}, devices)
         : page === "formats" ? formats : sections
-    readonly property var values: ({"video": videoLabels[video], "sound": sounds[sound],
+    readonly property var values: ({"video": /^(rejected|restore-failed|renderer-unsupported)/.test(status.videoDecision)
+                                              ? qsTr("Mapping unavailable") : videoLabels[video],
+                                    "sound": sounds[sound],
                                     "device": !device ? qsTr("Player default") : status.deviceSelected ? devices[device] : qsTr("Unavailable"),
                                     "formats": passthrough})
 
@@ -206,7 +220,7 @@ Item {
                 objectName: "playerOutputStatus"
                 visible: !panel.page || panel.page === "formats"
                 width: parent.width
-                topPadding: 6
+                topPadding: lineCount > 1 ? 0 : 6
                 horizontalAlignment: Text.AlignHCenter
                 text: panel.page === "formats" ? qsTr("Choose only formats your receiver supports.") : panel.outputSummary()
                 wrapMode: Text.WordWrap
