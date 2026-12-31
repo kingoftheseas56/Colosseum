@@ -62,10 +62,17 @@ Item {
     signal contextRequested(var item)
     signal contextActionTriggered(var item)
     opacity: card.dimmed ? 0.48 : 1
+    // Which title this delegate shows: its key, so a refreshed row still matches, else the row
+    // object itself. Display titles are not identity.
+    readonly property var _identity: card.item ? (card.item.seriesKey || card.item.id || card.item.fileId || card.item) : null
+    property var _menuIdentity: null
+    // A recycled delegate must not leave a menu open over another title.
+    on_IdentityChanged: if (contextMenu.item && card._identity !== card._menuIdentity) contextMenu.item.close()
     function openContextMenu() {
         if (card.skeleton || !card.contextActionText.length) return
         card.contextRequested(card.item)
         card._contextMenuRequested = true
+        card._menuIdentity = card._identity
         if (contextMenu.status === Loader.Ready) contextMenu.item.popup()
     }
     // Only cards actually revealed once retain the loaded details across hover exits.
@@ -375,7 +382,7 @@ Item {
                 MenuItem {
                     objectName: "catalogueContextAction"
                     text: card.contextActionText
-                    onTriggered: card.contextActionTriggered(card.item)
+                    onTriggered: if (card._identity === card._menuIdentity) card.contextActionTriggered(card.item)
                 }
             }
         }

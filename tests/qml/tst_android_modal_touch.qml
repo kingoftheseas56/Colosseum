@@ -133,8 +133,8 @@ TestCase {
             compare(open.height, 44)
             compare(open.width, 476)
             compare(open.mapToItem(box, 0, 0).x, 22)
-            compare(close.width, 34)
-            compare(close.height, 34)
+            compare(close.width, 44)
+            compare(close.height, 44)
         } else {
             compare(box.height, 440)
             const first = findChild(modal, "stremioSyncPrimaryAction")

@@ -34,6 +34,10 @@ Item {
         && (sheet.Window.window.narrowPortrait === true
             || (sheet.Window.window.androidHost && sheet.Window.window.desktopPresentation !== true
                 && sheet.Window.window.width < 840)))
+    AdaptiveLayout {
+        id: touchMetrics
+        androidHost: Qt.platform.os === "android" || sheet.Window.window?.androidHost === true
+    }
     readonly property int dockBottomInset: sheet.Window.window
                                         ? (sheet.Window.window.theatreSourcesDockInset || 0) : 0
 
@@ -1156,6 +1160,7 @@ Item {
         visible: topBar.visible
         phoneLayout: sheet.phoneLayout
         options: sheet.qualityOptions
+        minimumChipTarget: sheet.phoneLayout ? Math.ceil(touchMetrics.targetSize(44)) : 0
         selected: sheet.qualityFilter
         countFor: value => sheet.countFor(value)
         labelFor: value => sheet.chipText(value)

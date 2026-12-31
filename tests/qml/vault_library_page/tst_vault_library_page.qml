@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import QtTest
 import "../../../qml" as App
 
@@ -60,6 +61,23 @@ TestCase {
         App.VaultLibraryPage {
             width: 1280; height: 700
             sidebarSettings: QtObject { property bool railExpanded: true }
+        }
+    }
+    Window {
+        id: layoutHost
+        property bool androidHost: false
+        property bool televisionMode: false
+        readonly property bool narrowPortrait: androidHost && width < height
+        property real dockInset: 0
+        Item {
+            id: fixtureDock
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: layoutHost.dockInset
+            visible: layoutHost.androidHost
+            z: 100
+            MouseArea { anchors.fill: parent }
         }
     }
     Component {
@@ -211,8 +229,107 @@ TestCase {
         playback.target = page; world.target = page; connect.target = page; addFolder.target = page
         wait(260)
     }
-    function cleanup() { playback.clear(); world.clear(); connect.clear(); addFolder.clear(); page.destroy(); wait(0) }
+    function cleanup() {
+        playback.clear(); world.clear(); connect.clear(); addFolder.clear()
+        page.destroy()
+        layoutHost.hide()
+        wait(0)
+    }
     function content() { return findChild(page,"vaultLibraryContent").item }
+    function test_page_chrome_data() {
+        return [
+            { tag: "phone_320", width: 320, height: 570, phone: true },
+            { tag: "phone_360", width: 360, height: 740, phone: true },
+            { tag: "phone_428", width: 428, height: 956, phone: true },
+            { tag: "desktop", width: 1280, height: 700, phone: false }
+        ]
+    }
+
+    function test_page_chrome(data) {
+        page.destroy()
+        wait(0)
+        layoutHost.width = data.width
+        layoutHost.height = data.height
+        layoutHost.androidHost = data.phone
+        layoutHost.dockInset = 80
+        model.heroItems = []
+        model.continueItems = []
+        model.movies = []
+        model.shows = []
+        model.books = []
+        model.manga = Array.from({length: 36}, (_, index) => ({
+            id: "manga-" + index, kind: "manga", title: "Fixture story " + index,
+            copies: [], items: []
+        }))
+        model.allItems = model.manga
+
+        page = createTemporaryObject(pageComponent, layoutHost.contentItem, {
+            adapter: model, width: data.width, height: data.height, desktopDockInset: layoutHost.dockInset
+        })
+        verify(page)
+        layoutHost.show()
+        layoutHost.requestActivate()
+
+        const header = findChild(page, "vaultHeader")
+        const loader = findChild(page, "vaultLibraryContent")
+        const rail = findChild(content(), "vaultShelfRail_manga")
+        verify(rail)
+        const shelf = rail.parent
+        const title = shelf.children.find(item => item.visible && item.text === "Manga")
+        const seeAll = Array.from(shelf.children, face =>
+            Array.from(face.children).find(action => action.accessibleName === "See all Manga")
+        ).find(action => action)
+        verify(title)
+        verify(seeAll)
+        compare(loader.y, data.phone ? header.y + header.height : 84)
+        compare(loader.y + loader.height, page.height, "Home already provides scroll clearance")
+        verify(title.mapToItem(page, 0, 0).y >= header.y + header.height)
+        verify(seeAll.mapToItem(page, 0, 0).y >= header.y + header.height)
+        if (data.phone) {
+            const touch = touchEvent(seeAll)
+            touch.press(0, seeAll, seeAll.width / 2, seeAll.height / 2).commit()
+            touch.release(0, seeAll, seeAll.width / 2, seeAll.height / 2).commit()
+        } else {
+            mouseClick(seeAll)
+        }
+        tryCompare(page, "currentView", "manga")
+        verify(findChild(content(), "vaultKindGrid"))
+
+        const search = findChild(header, "vaultBrowseSearchInput")
+        search.forceActiveFocus()
+        search.text = "Fixture"
+        tryVerify(() => !!findChild(content(), "vaultKindGrid"))
+        tryCompare(content(), "title", "Search")
+        tryVerify(() => search.activeFocus)
+        verify(content().mapToItem(page, 0, 0).y >= header.y + header.height)
+        const grid = findChild(content(), "vaultKindGrid")
+        tryCompare(grid, "count", model.manga.length)
+        grid.positionViewAtEnd()
+        tryVerify(() => grid.atYEnd && grid.contentY > grid.originY)
+        tryVerify(() => !!grid.itemAtIndex(grid.count - 1))
+        const last = grid.itemAtIndex(grid.count - 1)
+        const contentBottom = data.phone ? fixtureDock.y : page.height
+        compare(loader.y + loader.height, contentBottom)
+        verify(last.mapToItem(page, 0, last.height).y <= contentBottom)
+
+        const sources = findChild(page, "vaultStorageSheet")
+        const sidebar = findChild(page, "vaultLibrarySidebar")
+        const sourceButton = findChild(page, "vaultsourcesTile")
+        sourceButton.forceActiveFocus()
+        mouseClick(sourceButton)
+        tryCompare(sources, "open", true)
+        const panel = findChild(sources, "vaultSourcesPanel")
+        const patterns = findChild(sources, "vaultEditIgnorePatterns")
+        tryCompare(panel, "x", page.width - panel.width - 24)
+        compare(panel.y + panel.height, data.phone ? fixtureDock.y - 8 : page.height - 24)
+        verify(patterns.mapToItem(page, 0, patterns.height).y <= panel.y + panel.height)
+        mouseClick(patterns)
+        tryCompare(sources, "editingIgnore", true)
+        sources.close()
+        tryVerify(() => patterns.activeFocus)
+        sources.close()
+        tryVerify(() => sidebar.activeFocus)
+    }
     function test_heroPrimaryStartsLocalAudioAndBookWhileDetailsOpenCatalogue() {
         const audio = {id:"audio",kind:"audio",nativeKind:"audio",audiobook:true,title:"A recording",
             items:[{id:"track-1",path:"/fixture/track-1.mp3"}],cover:heroAudioCover}

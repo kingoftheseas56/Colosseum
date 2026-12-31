@@ -1343,6 +1343,9 @@ Item {
     readonly property bool touchPlayback: !root.desktopWindowControls
     readonly property bool compact: chromeVisibleWidth < 1000
     readonly property bool tight: chromeVisibleWidth < 680
+    readonly property bool phoneTouchTargets: root.touchPlayback && !root.tvPlayer
+    readonly property bool phoneTransportStacked: root.phoneTouchTargets && (root.tight
+        || root.utilitySpace < Math.max(leftUtilityRow.width, playerRightControlCluster.width))
     readonly property bool cinemaHud: root.desktopWindowControls && !root.tvPlayer && !root.tight && height >= 380
     // Opening a menu must leave both HUDs and the film at their original size.
     readonly property real hudWidth: chromeVisibleWidth
@@ -5889,8 +5892,10 @@ Item {
                 height: root.cinemaHud ? topGlass.height : implicitHeight
                 spacing: root.cinemaHud ? 5 : 14
                 RoundButton {
+                    objectName: "playerBackButton"
                     anchors.verticalCenter: parent.verticalCenter
                     size: 38
+                    minimumTargetSize: root.phoneTouchTargets ? 44 : 0
                     icon: root.cinemaHud ? "chevronLeft" : "back"
                     actionLabel: "Back"
                     onClicked: {
@@ -7368,7 +7373,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             width: root.cinemaHud ? bottomGlass.width : parent.width
-            height: root.cinemaHud ? chrome.height - bottomGlass.y : tight ? 116 : 126
+            height: root.cinemaHud ? chrome.height - bottomGlass.y : (tight ? 116 : 126) + (root.phoneTransportStacked ? 54 : 0)
             radius: 0
             color: "transparent"
             border.width: 0
@@ -7437,7 +7442,7 @@ Item {
                 anchors.leftMargin: root.cinemaHud ? 16 : tight ? 14 : 18
                 anchors.rightMargin: anchors.leftMargin
                 anchors.topMargin: root.cinemaHud ? 50 : 10
-                height: root.cinemaHud ? 28 : 42
+                height: root.cinemaHud ? 28 : root.phoneTouchTargets ? 44 : 42
                 spacing: root.cinemaHud ? 8 : 12
                 readonly property int timeWidth: root.cinemaHud ? (mpv.duration >= 3600 ? 54 : 38) : 58
 
@@ -7499,18 +7504,21 @@ Item {
                         visible: mpv.duration > 0
                     }
                     Rectangle {
+                        objectName: "playerSeekPreview"
                         // F9: timestamp-only until the FIRST frame lands, then the card stays
                         // grown and the picture swaps in place as frames arrive — never
                         // collapsing between buckets (that collapse read as "shaky").
-                        readonly property bool hasThumb: root.hoverThumbUrl !== ""
+                        readonly property bool touchPreview: root.phoneTouchTargets && root.seeking
+                        readonly property bool hasThumb: !root.phoneTouchTargets && root.hoverThumbUrl !== ""
                         readonly property string chapterTitle: root.chapterHoverLabel(root.seekPreview)
-                        readonly property bool hasChapter: chapterTitle !== ""
-                        visible: seekBar.hovered && !root.seeking && mpv.duration > 0
-                        x: root.clamp(seekHover.mouseX - width / 2, 0, parent.width - width)
-                        y: -height - (root.cinemaHud ? seekRow.y + 8 : 2)
+                        readonly property bool hasChapter: !root.phoneTouchTargets && chapterTitle !== ""
+                        visible: mpv.duration > 0 && (touchPreview || (seekBar.hovered && !root.seeking))
+                        x: root.clamp((touchPreview ? parent.width * root.seekFraction() : seekHover.mouseX)
+                                      - width / 2, 0, parent.width - width)
+                        y: -height - (touchPreview ? 18 : root.cinemaHud ? seekRow.y + 8 : 2)
                         width: hasThumb ? 216
                                         : Math.min(240, Math.max(previewText.implicitWidth, chapterText.implicitWidth) + 16)
-                        height: (hasThumb ? previewThumb.height + 36 : 28) + (hasChapter ? 17 : 0)
+                        height: touchPreview ? 36 : (hasThumb ? previewThumb.height + 36 : 28) + (hasChapter ? 17 : 0)
                         radius: 7
                         color: Qt.rgba(0, 0, 0, 0.86)
                         border.width: 1
@@ -7533,7 +7541,7 @@ Item {
                             anchors.bottom: previewText.top
                             anchors.bottomMargin: 1
                             visible: parent.hasChapter
-                            text: parent.chapterTitle
+                            text: parent.hasChapter ? parent.chapterTitle : ""
                             width: Math.min(implicitWidth, parent.width - 16)
                             elide: Text.ElideRight
                             horizontalAlignment: Text.AlignHCenter
@@ -7543,13 +7551,14 @@ Item {
                         }
                         Text {
                             id: previewText
+                            objectName: "playerSeekPreviewTime"
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: parent.hasThumb || parent.hasChapter ? 7 : (parent.height - implicitHeight) / 2
                             text: root.fmtTime(root.seekPreview)
                             color: theme.ink
                             font.family: theme.hud; font.features: ({ "tnum": 1 })
-                            font.pixelSize: 12
+                            font.pixelSize: parent.touchPreview ? 18 : 12
                             font.weight: Font.DemiBold
                         }
                     }
@@ -7557,21 +7566,27 @@ Item {
                         id: seekHover
                         objectName: "playerSeekGestureArea"
                         anchors.fill: parent
-                        hoverEnabled: true
+                        hoverEnabled: !root.phoneTouchTargets
+                        preventStealing: root.phoneTouchTargets
                         enabled: mpv.duration > 0 && !root.touchLocked
                         onEnabledChanged: if (!enabled) root.cancelSeekGesture()
                         cursorShape: Qt.PointingHandCursor
-                        onEntered: { seekBar.hovered = true; root.wakeChrome(); root.requestSeekThumb() }
+                        onEntered: {
+                            if (root.phoneTouchTargets) return
+                            seekBar.hovered = true
+                            root.wakeChrome()
+                            root.requestSeekThumb()
+                        }
                         onExited: {
                             seekBar.hovered = false
                             if (!root.seeking)
                                 root.seekPreview = mpv.position
                         }
                         onPositionChanged: {
-                            if (pressed && !root.seeking) return
+                            if ((pressed || root.phoneTouchTargets) && !root.seeking) return
                             root.seekPreview = root.previewAt(mouseX, width)
                             root.wakeChrome()
-                            root.requestSeekThumb()
+                            if (!root.phoneTouchTargets) root.requestSeekThumb()
                         }
                         onPressed: {
                             root.seeking = true
@@ -7662,23 +7677,22 @@ Item {
             }
 
             Item {
+                id: playerLowerControls
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: root.cinemaHud ? 8 : tight ? 14 : 18
                 anchors.rightMargin: anchors.leftMargin
                 anchors.bottomMargin: root.cinemaHud ? bottomDock.height - height - 4 : 8
-                height: root.cinemaHud ? 44 : tight ? 56 : 64
+                height: root.cinemaHud ? 44 : (tight ? 56 : 64) + (root.phoneTransportStacked ? 50 : 0)
 
-                // Utility icons live LEFT of the playback arrows, chips live right — the
-                // two sides stay apart and nothing may crowd the transport (Hemanth
-                // 2026-07-08: "they should stay apart, on either side of the playback
-                // arrows"). Fold rules unchanged: download still ducks into the
-                // overflow panel at barSnug.
+                // On narrow phones the utility clusters stay in the bottom row,
+                // leaving the transport its own row between them and the seek lane.
                 Row {
                     id: leftUtilityRow
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: root.phoneTransportStacked ? 25 : 0
                     spacing: 6
 
                     VolumeControl {
@@ -7721,17 +7735,20 @@ Item {
 
                 Row {
                     id: transportRow
+                    objectName: "playerTransportRow"
                     anchors.horizontalCenter: parent.horizontalCenter
                     // Keep Play on the center line even for the first or last episode.
                     anchors.horizontalCenterOffset: root.cinemaHud
                         ? (Number(nextEpisodeButton.visible) - Number(prevEpisodeButton.visible)) * (nextEpisodeButton.width + spacing) / 2 : 0
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: root.phoneTransportStacked ? -25 : 0
                     spacing: root.cinemaHud ? 3 : 8
                     RoundButton {
                         id: prevEpisodeButton
                         transportSymbol: "previous"
                         visible: root.hasAdjacentEpisode("prev")
                         size: tight ? 38 : 40
+                        minimumTargetSize: root.phoneTouchTargets ? 44 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         icon: "prevEpisode"
                         actionLabel: "Previous episode"
@@ -7739,6 +7756,7 @@ Item {
                     }
                     RoundButton {
                         size: tight ? 38 : 40
+                        minimumTargetSize: root.phoneTouchTargets ? 44 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         icon: "seekBack"
                         transportSymbol: "seekBack"
@@ -7751,6 +7769,7 @@ Item {
                         objectName: "playerPlayPauseButton"
                         transportSymbol: icon
                         size: root.cinemaHud ? 42 : tight ? 46 : 48
+                        minimumTargetSize: root.phoneTouchTargets ? 44 : 0
                         icon: mpv.pause ? "play" : "pause"
                         hero: true
                         actionLabel: mpv.pause ? "Play" : "Pause"
@@ -7758,6 +7777,7 @@ Item {
                     }
                     RoundButton {
                         size: tight ? 38 : 40
+                        minimumTargetSize: root.phoneTouchTargets ? 44 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         icon: "seekForward"
                         transportSymbol: "seekForward"
@@ -7770,6 +7790,7 @@ Item {
                         transportSymbol: "playNext"
                         visible: root.hasAdjacentEpisode("next")
                         size: tight ? 38 : 40
+                        minimumTargetSize: root.phoneTouchTargets ? 44 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         icon: "nextEpisode"
                         actionLabel: "Next episode"
@@ -7782,6 +7803,7 @@ Item {
                     objectName: "playerRightControlCluster"
                     x: parent.width - width
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: root.phoneTransportStacked ? 25 : 0
                     spacing: root.cinemaHud ? 1 : 6
 
                     // retry/stream/download moved to leftUtilityRow (2026-07-08) — the
@@ -8042,19 +8064,25 @@ Item {
         property string transportSymbol: ""
         readonly property bool solidTransport: root.cinemaHud && transportSymbol.length > 0
         property int size: 48
+        property int minimumTargetSize: 0
         property string icon: ""
         property string label: ""
         property string actionLabel: ""
         property bool hero: false
         property bool active: false
         readonly property alias keyboardFace: roundKeyboard
+        property real interactionScale: press.pressed ? 0.95 : (press.containsMouse ? 1.04 : 1)
+        readonly property real faceScale: minimumTargetSize > 0 ? interactionScale : 1
         signal clicked()
-        width: size
-        height: size
-        scale: press.pressed ? 0.95 : (press.containsMouse ? 1.04 : 1)
-        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+        width: Math.max(size, minimumTargetSize)
+        height: width
+        scale: minimumTargetSize > 0 ? 1 : interactionScale
+        Behavior on interactionScale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
         Rectangle {
-            anchors.fill: parent
+            anchors.centerIn: parent
+            width: rb.size
+            height: width
+            scale: rb.faceScale
             radius: width / 2
             color: rb.solidTransport ? (press.containsMouse ? "#20ffffff" : "transparent")
                            : rb.hero ? (press.containsMouse ? "#ffffff" : Qt.rgba(1, 1, 1, 0.92))
@@ -8068,6 +8096,7 @@ Item {
             anchors.centerIn: parent
             width: rb.hero ? 38 : 24
             height: width
+            scale: rb.faceScale
             sourceComponent: MediaControlIcon {
                 symbol: rb.transportSymbol
                 color: theme.ink
@@ -8075,14 +8104,20 @@ Item {
             }
         }
         PlayerIcon {
-            anchors.fill: parent
+            anchors.centerIn: parent
+            width: rb.size
+            height: width
+            scale: rb.faceScale
             visible: !rb.solidTransport && rb.icon !== "seekBack" && rb.icon !== "seekForward"
             kind: rb.icon
             ink: rb.hero && !root.cinemaHud ? "#101014" : (rb.active ? theme.gold : theme.ink)
             accessibleName: rb.actionLabel
         }
         PlayerSeekIcon {
-            anchors.fill: parent
+            anchors.centerIn: parent
+            width: rb.size
+            height: width
+            scale: rb.faceScale
             visible: !rb.solidTransport && (rb.icon === "seekBack" || rb.icon === "seekForward")
             forward: rb.icon === "seekForward"
             seconds: (rb.label && rb.label.length) ? parseInt(rb.label) : 10

@@ -230,6 +230,179 @@ TestCase {
         compare(find("vinylPlayerBar"), null)
     }
 
+    function test_phonePlaybackControls_data() {
+        return [{tag: "320px", width: 320}, {tag: "360px", width: 360}]
+    }
+
+    function test_phonePlaybackControls(data) {
+        makePage({}, {currentIndex: 1, canGoBack: true})
+        page.width = data.width
+        page.height = 640
+        page.contentTop = 75
+        page.contentBottomInset = 60
+        page.androidHost = true
+        const bar = find("audiobookListenBar")
+        const rail = find("abBarChapterLine")
+        const primary = ["Back60", "Back10", "Play", "Fwd10", "Fwd60"]
+        const secondary = ["PrevChapter", "Speed", "Sleep", "Undo", "Mute", "NextChapter"]
+        verify(bar.touchLayout)
+        compare(bar.y + bar.height, page.height - page.contentBottomInset - 18)
+        waitForRendering(bar)
+        let previousBottom = rail.y + rail.height
+        for (const row of [primary, secondary]) {
+            let previousRight = 0
+            for (const name of row) {
+                const button = find("abBar" + name)
+                const start = button.mapToItem(bar, 0, 0)
+                const end = button.mapToItem(bar, button.width, button.height)
+                verify(button.visible && button.enabled, name)
+                verify(button.width >= 44 && button.height >= 44, name)
+                verify(start.x + 0.01 >= previousRight && end.x <= bar.width + 0.01, name)
+                verify(start.y >= previousBottom && end.y <= bar.height, name)
+                previousRight = end.x
+            }
+            const first = find("abBar" + row[0])
+            previousBottom = first.mapToItem(bar, 0, first.height).y
+        }
+
+        const next = find("abBarNextChapter")
+        const nextPosition = next.mapToItem(bar, 0, 0).x
+        stub.canGoBack = false
+        waitForRendering(bar)
+        compare(next.mapToItem(bar, 0, 0).x, nextPosition)
+
+        const play = find("abBarPlay")
+        const playTap = touchEvent(play)
+        playTap.press(0, play, 2, play.height - 2).commit()
+        playTap.release(0, play, 2, play.height - 2).commit()
+        const forward = find("abBarFwd10")
+        const forwardTap = touchEvent(forward)
+        forwardTap.press(0, forward, 2, forward.height - 2).commit()
+        forwardTap.release(0, forward, 2, forward.height - 2).commit()
+        compare(stub.callNames(), ["togglePlay", "skipBook"])
+        compare(stub.calls[1][1], 10)
+
+        page.width = 950
+        waitForRendering(bar)
+        verify(!bar.touchLayout)
+        const previous = find("abBarPrevChapter").mapToItem(bar, 0, 0)
+        const back = find("abBarBack60").mapToItem(bar, 0, 0)
+        const nextAfterResize = next.mapToItem(bar, 0, 0)
+        const forward60 = find("abBarFwd60").mapToItem(bar, 0, 0)
+        verify(previous.x < back.x && previous.y === back.y)
+        verify(nextAfterResize.x > forward60.x && nextAfterResize.y === forward60.y)
+    }
+
+    function test_landscapePhoneControls_data() {
+        return [600, 640, 800, 880, 956].map(w => ({tag: w + "px", width: w}))
+    }
+
+    function test_landscapePhoneControls(data) {
+        makePage({}, {currentIndex: 1, canGoBack: true})
+        page.width = data.width
+        page.height = data.width === 956 ? 428 : 360
+        page.contentTop = 75
+        page.contentBottomInset = 78
+        page.androidHost = true
+        const bar = find("audiobookListenBar")
+        const rail = find("abBarChapterLine")
+        waitForRendering(bar)
+        let right = 0
+        for (const id of ["PrevChapter", "Back60", "Back10", "Play", "Fwd10", "Fwd60",
+                          "NextChapter", "Speed", "Sleep", "Undo", "Mute"]) {
+            const target = find("abBar" + id)
+            verify(target.visible && target.enabled && target.width >= 44 && target.height >= 44, id)
+            const start = target.mapToItem(bar, 0, 0)
+            verify(start.x >= right - .01 && start.y >= 0, id)
+            right = start.x + target.width
+            verify(right <= bar.width + .01 && start.y + target.height <= rail.y, id)
+        }
+        verify(rail.height >= 44 && rail.y + rail.height <= bar.height)
+        const gesture = touchEvent(rail)
+        gesture.press(0, rail, rail.width / 2, rail.height - 2).commit()
+        const preview = find("abBarTouchSeekPreview")
+        verify(preview.visible && preview.y + preview.height <= rail.y)
+        compare(stub.calls.length, 0)
+        gesture.release(0, rail, rail.width / 2, rail.height - 2).commit()
+        compare(stub.callNames(), ["markJumpOrigin", "seekInChapter"])
+        const open = find("audiobookChaptersButton")
+        verify(open.height >= 44)
+        mouseClick(open)
+        const list = find("audiobookChapterList")
+        list.forceLayout()
+        waitForRendering(list)
+        verify(list.height >= 44)
+        const top = list.mapToItem(page, 0, 0)
+        verify(top.y >= open.y + open.height || top.x >= open.x + open.width)
+        verify(top.y + list.height <= bar.y)
+        compare(list.rowHeight, 44)
+    }
+
+    function test_rotationRestoresBothTransportRows() {
+        failOnWarning(/.*Binding loop detected.*/)
+        makePage({}, {currentIndex: 1, canGoBack: true})
+        page.androidHost = true
+        page.contentTop = 75
+        page.contentBottomInset = 78
+        const bar = find("audiobookListenBar")
+        const first = find("abBarPrevChapter")
+        const last = find("abBarNextChapter")
+        const play = find("abBarPlay")
+        for (const width of [956, 640, 600, 320, 956, 360]) {
+            page.width = width
+            page.height = width >= 600 ? 360 : 640
+            waitForRendering(bar)
+            verify(first.mapToItem(bar, 0, 0).x >= -.01, width)
+            verify(last.mapToItem(bar, last.width, 0).x <= bar.width + .01, width)
+            const playY = play.mapToItem(bar, 0, 0).y
+            const toolsY = find("abBarMute").mapToItem(bar, 0, 0).y
+            verify(playY >= 0 && toolsY + 44 <= bar.height, width)
+            if (width < 600) verify(toolsY >= playY + 44, width)
+            else compare(toolsY, playY)
+        }
+    }
+
+    function test_phoneChapterListFlicksWithoutSelecting() {
+        makePage({}, {chapterModel: Array.from({length: 24}, (_, i) => ({
+            label: "Chapter " + i, kind: "file", index: i, time: 0
+        }))})
+        page.width = 320
+        page.height = 640
+        page.contentTop = 75
+        page.contentBottomInset = 60
+        page.androidHost = true
+        mouseClick(find("audiobookChaptersButton"))
+        const list = find("audiobookChapterList")
+        list.forceLayout()
+        waitForRendering(list)
+        const first = find("audiobookChapter_0")
+        compare(first.height, 44)
+        const panel = find("audiobookChapters")
+        compare(panel.width, page.width - 2 * panel.x)
+        compare(panel.color.a, 1)
+        verify(list.height >= 132)
+        verify(list.contentHeight > list.height)
+
+        const startY = list.contentY
+        const touch = touchEvent(list)
+        touch.press(0, list, 40, 121).commit()
+        for (const y of [98, 75, 52, 29]) {
+            wait(25)
+            touch.move(0, list, 40, y).commit()
+        }
+        touch.release(0, list, 40, 29).commit()
+        tryVerify(() => list.contentY > startY + 12)
+        compare(stub.calls.length, 0)
+
+        list.cancelFlick()
+        list.positionViewAtIndex(1, ListView.Beginning)
+        waitForRendering(list)
+        touch.press(0, list, 40, 37).commit()
+        touch.release(0, list, 40, 37).commit()
+        compare(stub.callNames(), ["markJumpOrigin", "goToChapter"])
+        compare(stub.calls[1][1], 1)
+    }
+
     function test_wholeBookLineIsVisible() {
         makePage()
         verify(visibleNamed("abBarBookLine"))

@@ -17,6 +17,12 @@ FocusScope {
     readonly property real progress: Math.max(0, Math.min(1, Number(row.progressFraction || 0)))
     signal activated(var row)
     signal hideRequested(var row)
+    // Which title this delegate shows: its key, so a refreshed row still matches, else the row
+    // object itself. Display titles are not identity.
+    readonly property var _identity: row.seriesKey || row.id || row.fileId || row
+    property var _menuIdentity: null
+    // A recycled delegate must not leave a menu open over another title.
+    on_IdentityChanged: if (card._identity !== card._menuIdentity) menu.close()
     width: theme.vaultPosterWidth
     implicitHeight: width * 1.5 + 64
     height: implicitHeight
@@ -80,5 +86,5 @@ FocusScope {
         onTriggered: card.activated(card.row)
         onContextRequested: if (card.hideAllowed) menu.popup()
     }
-    Menu { id: menu; objectName: "vaultPosterMenu"; MenuItem { visible: card.hideAllowed; enabled: card.hideAllowed; text: "Hide from Vault"; onTriggered: card.hideRequested(card.row) } }
+    Menu { id: menu; objectName: "vaultPosterMenu"; onAboutToShow: card._menuIdentity = card._identity; MenuItem { visible: card.hideAllowed; enabled: card.hideAllowed; text: "Hide from Vault"; onTriggered: if (card._identity === card._menuIdentity) card.hideRequested(card.row) } }
 }

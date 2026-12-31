@@ -189,10 +189,24 @@ Item {
     Item {
         id: toolbar
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+        // Unwrapped width of a pill row, independent of how it is currently laid out.
+        function rowWidth(row) {
+            let total = -row.spacing
+            for (const child of row.children)
+                if (child.width > 0) total += child.width + row.spacing
+            return total
+        }
+        readonly property real filtersWidth: rowWidth(filterRow)
+        readonly property real sortsWidth: rowWidth(sortRow)
+        readonly property real besideSearch: searchField.width + adaptive.libraryToolsGap
         readonly property bool wrapped: adaptive.androidHost
-            && width < searchField.width + filterRow.implicitWidth + sortRow.implicitWidth + 2 * adaptive.libraryToolsGap
+            && width < besideSearch + filtersWidth + adaptive.libraryToolsGap + sortsWidth
+        // The filters drop under the search when they do not fit beside it.
+        readonly property bool stacked: wrapped && width < besideSearch + filtersWidth
+        readonly property real sortTop: searchField.height + adaptive.libraryToolsGap
+            + (stacked ? filterRow.height + adaptive.libraryToolsGap : 0)
         height: root.narrowPortrait ? sortRow.y + sortRow.height
-            : wrapped ? searchField.height + sortRow.implicitHeight + adaptive.libraryToolsGap : 44
+            : wrapped ? sortTop + sortRow.height : 44
         anchors.leftMargin: root.narrowPortrait ? 18 : Math.max(48, theme.margin)
         anchors.rightMargin: root.narrowPortrait ? 18 : Math.max(38, theme.margin - 10)
         anchors.topMargin: 8
@@ -203,7 +217,9 @@ Item {
             anchors.left: parent.left
             y: root.narrowPortrait || toolbar.wrapped ? 0 : (toolbar.height - height) / 2
             width: root.narrowPortrait ? toolbar.width : 220
-            height: 38; leftPadding: 16; rightPadding: 16
+            height: adaptive.androidHost ? 44 : 38; leftPadding: 16; rightPadding: 16
+            // The input grows on a touch host; the drawn field stays 38 high.
+            topInset: adaptive.androidHost ? 3 : 0; bottomInset: topInset
             placeholderText: "Search your library"; placeholderTextColor: theme.inkDimmer
             color: theme.ink; selectionColor: theme.gold; selectedTextColor: "#111111"
             font.family: theme.ui; font.pixelSize: 14
@@ -218,11 +234,15 @@ Item {
         // 3 filter pills: All / In Progress / Downloaded
         Flow {
             id: filterRow
-            width: root.narrowPortrait ? toolbar.width : undefined
-            x: root.narrowPortrait ? 0
-                : toolbar.wrapped ? searchField.x + searchField.width + adaptive.libraryToolsGap
-                               : (toolbar.width - width) / 2
-            y: root.narrowPortrait ? searchField.y + searchField.height + adaptive.libraryToolsGap
+            width: root.narrowPortrait || toolbar.stacked ? toolbar.width : undefined
+            // Centred, except where a touch host's longer side would reach it.
+            x: root.narrowPortrait || toolbar.stacked ? 0
+                : toolbar.wrapped ? toolbar.besideSearch
+                : !adaptive.androidHost ? (toolbar.width - width) / 2
+                : Math.max(toolbar.besideSearch, Math.min((toolbar.width - width) / 2,
+                      toolbar.width - toolbar.sortsWidth - adaptive.libraryToolsGap - width))
+            y: root.narrowPortrait || toolbar.stacked
+                ? searchField.y + searchField.height + adaptive.libraryToolsGap
                 : ((toolbar.wrapped ? searchField.height : toolbar.height) - height) / 2
             spacing: 8
             Repeater {
@@ -242,10 +262,11 @@ Item {
         // 3 sort pills: Last Read / Recently Added / A-Z
         Flow {
             id: sortRow
-            width: root.narrowPortrait ? toolbar.width : undefined
+            width: root.narrowPortrait || (toolbar.wrapped && toolbar.sortsWidth > toolbar.width)
+                ? toolbar.width : undefined
             anchors.right: parent.right
             y: root.narrowPortrait ? filterRow.y + filterRow.height + adaptive.libraryToolsGap
-                : toolbar.wrapped ? searchField.y + searchField.height + adaptive.libraryToolsGap
+                : toolbar.wrapped ? toolbar.sortTop
                                : (toolbar.height - height) / 2
             spacing: 8
             Repeater {
@@ -479,23 +500,29 @@ Item {
 
     // ── inline components (house style: copy-pasted per page, no shared file) ──
     // FilterPill mirrors LibraryPage.qml's FilterPill inline component verbatim.
-    component FilterPill: Rectangle {
+    component FilterPill: Item {
+        id: pill
         property string label: ""
         property bool active: false
         signal picked()
-        implicitWidth: pillText.implicitWidth + 30; height: 34; radius: 14
-        color: active ? theme.gold : (pillHover.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent")
-        border.width: active ? 0 : 1; border.color: Qt.rgba(1, 1, 1, 0.14)
-        Behavior on color { ColorAnimation { duration: 130 } }
-        Text {
-            id: pillText; anchors.centerIn: parent; text: parent.label
-            color: parent.active ? "#17120a" : theme.ink
-            font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+        implicitWidth: Math.max(adaptive.androidHost ? 44 : 0, pillText.implicitWidth + 30)
+        height: adaptive.androidHost ? 44 : 34
+        Rectangle {
+            id: face
+            anchors.centerIn: parent; width: parent.width; height: 34; radius: 14
+            color: pill.active ? theme.gold : (pillHover.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent")
+            border.width: pill.active ? 0 : 1; border.color: Qt.rgba(1, 1, 1, 0.14)
+            Behavior on color { ColorAnimation { duration: 130 } }
+            Text {
+                id: pillText; anchors.centerIn: parent; text: pill.label
+                color: pill.active ? "#17120a" : theme.ink
+                font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+            }
         }
         HoverHandler { id: pillHover }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: parent.picked() }
-        KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: parent.label; focusRadius: parent.radius
-            onTriggered: parent.picked() }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pill.picked() }
+        KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: pill.label; focusRadius: face.radius
+            onTriggered: pill.picked() }
     }
 
     // MenuRow mirrors LibraryPage.qml's MenuItem inline component shape.
@@ -503,7 +530,7 @@ Item {
         property string label: ""
         property bool warn: false
         signal clicked()
-        width: menuPanel.width - 12; height: 38
+        width: menuPanel.width - 12; height: adaptive.androidHost ? 44 : 38
         Rectangle {
             anchors.fill: parent; radius: 8
             color: rowHover.hovered ? Qt.rgba(1, 1, 1, 0.08) : "transparent"

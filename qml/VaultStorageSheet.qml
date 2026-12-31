@@ -7,11 +7,14 @@ FocusScope {
     id: root
     objectName: "vaultStorageSheet"
     required property var adapter
+    property real bottomInset: 0
     property bool open: false
     property bool editingIgnore: false
     property Item returnFocus: null
     property Item confirmationInvoker: null
     property var pendingSource: null
+    readonly property bool touchLayout: (Qt.platform.os === "android" || root.Window.window?.androidHost === true)
+        && root.Window.window?.televisionMode !== true
     signal dismissed()
     signal addFolderRequested()
     signal allowAccessRequested()
@@ -83,7 +86,7 @@ FocusScope {
         x: root.open ? root.width - width - 24 : root.width + 24
         y: theme.vaultSidebarTop
         width: Math.min(theme.vaultSheetWidth, root.width - 48)
-        height: Math.min(Math.max(0, root.height - y - 24),
+        height: Math.min(Math.max(0, root.height - y - Math.max(24, root.bottomInset + 8)),
                          root.pendingSource ? panelContent.implicitHeight + 40 : root.height)
         radius: theme.vaultRadius
         color: theme.background
@@ -121,7 +124,7 @@ FocusScope {
                 SourceButton {
                     id: closeButton
                     objectName: "vaultSourcesClose"
-                    implicitHeight: Qt.platform.os === "android" ? 44 : 32
+                    implicitHeight: root.touchLayout || Qt.platform.os === "android" ? 44 : 32
                     implicitWidth: implicitHeight
                     Layout.minimumWidth: implicitWidth
                     Layout.minimumHeight: implicitHeight
@@ -145,7 +148,7 @@ FocusScope {
                 font.pixelSize: theme.vaultBody
             }
 
-            RowLayout {
+            Flow {
                 visible: !root.editingIgnore && !root.pendingSource
                 Layout.fillWidth: true
                 spacing: 8
@@ -232,7 +235,8 @@ FocusScope {
                             SourceButton {
                                 objectName: "vaultSourcesViewFolder"
                                 text: qsTr("View in library")
-                                implicitHeight: 34
+                                width: Math.min(implicitWidth, parent.width)
+                                implicitHeight: root.touchLayout ? 44 : 34
                                 visible: !folder.modelData.synthetic && !!root.adapter.library
                                     && typeof root.adapter.library.folderImportTitles === "function"
                                 onClicked: root.viewFolderRequested(folder.modelData.path)
@@ -240,8 +244,9 @@ FocusScope {
                             SourceButton {
                                 objectName: "vaultSourcesAllowAccess"
                                 text: qsTr("Allow access again")
+                                width: Math.min(implicitWidth, parent.width)
                                 primary: true
-                                implicitHeight: 34
+                                implicitHeight: root.touchLayout ? 44 : 34
                                 visible: !!folder.modelData.accessOff
                                 onClicked: root.allowAccessRequested()
                             }
@@ -309,6 +314,8 @@ FocusScope {
             SourceButton {
                 id: patternsButton
                 objectName: "vaultEditIgnorePatterns"
+                // A button wider than a small panel must not widen the column and push Close off it.
+                Layout.maximumWidth: panel.width - 40
                 visible: !root.editingIgnore && !root.pendingSource
                 text: qsTr("Ignore patterns")
                 iconPath: "../assets/icons/lucide/sliders-horizontal.svg"
@@ -410,7 +417,7 @@ FocusScope {
 
     component FolderAction: MenuItem {
         id: action
-        implicitHeight: 36
+        implicitHeight: root.touchLayout ? 44 : 36
         leftPadding: 10
         rightPadding: 10
         contentItem: Text {

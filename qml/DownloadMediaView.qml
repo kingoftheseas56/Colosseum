@@ -13,6 +13,9 @@ Item {
     required property Item wallpaper
     Theme { id: theme }
     readonly property bool phone: width < 700
+    readonly property bool compactTransferRows: width < 432
+    readonly property int touchTarget: 44
+    readonly property int touchActionSpacing: 14
     readonly property int margin: phone ? 16 : theme.margin
     readonly property int gap: phone ? 14 : 22
     property string mode: "home"
@@ -41,6 +44,9 @@ Item {
     readonly property var shown: library.filter(g => !filter || g.world === filter)
     readonly property int cols: Math.max(1,Math.floor((width - 2*margin + gap) / (Metrics.gallery.posterWidth + gap)))
     property var shell: Window.window
+    function stripHeight(settled) {
+        return compactTransferRows && !settled ? 112 : phone ? 88 : 102
+    }
     function snapshot() {
         return Media.inventory(owner, typeof Reader2Bridge !== "undefined" ? Reader2Bridge : null,
                                typeof Progress !== "undefined" ? Progress : null,
@@ -237,10 +243,12 @@ Item {
         id: action
         property alias actionName: hit.objectName
         property string label
+        property string accessibleLabel: label
         property bool on: false
         signal trigger()
-        implicitWidth: textItem.implicitWidth + (surface.phone ? 20 : 32)
-        implicitHeight: 42
+        implicitWidth: surface.phone ? Math.max(surface.touchTarget, textItem.implicitWidth + 20)
+                                     : textItem.implicitWidth + 32
+        implicitHeight: surface.phone ? surface.touchTarget : 42
         radius: height/2
         color: on ? theme.gold : Qt.rgba(1,1,1,hit.interactionActive ? 0.2 : 0.08)
         border.color: on ? "transparent" : theme.edge
@@ -255,7 +263,7 @@ Item {
         KeyboardAction {
             id: hit
             anchors.fill: parent
-            accessibleName: action.label
+            accessibleName: action.accessibleLabel
             focusRadius: action.radius
             onTriggered: action.trigger()
         }
@@ -362,7 +370,8 @@ Item {
                 fraction: banner.group?.ratio || 0
             }
             Flow {
-                width: parent.width; spacing: 9
+                width: parent.width
+                spacing: surface.phone ? surface.touchActionSpacing : 9
                 Action {
                     visible: banner.featured
                     label: qsTr("Details")
@@ -389,6 +398,7 @@ Item {
                     onTrigger: surface.owner.playArrivingRequested(banner.first)
                 }
                 Action {
+                    actionName: "bannerPauseResume"
                     visible: !banner.removal && !!banner.group?.rows.some(r => r.canPause || r.canResume)
                     readonly property bool pause: !!banner.group?.rows.some(r=>r.canPause)
                     label: pause ? qsTr("Pause") : qsTr("Resume")
@@ -400,6 +410,7 @@ Item {
                     onTrigger: surface.promote(banner.group.rows)
                 }
                 Action {
+                    actionName: "bannerCancel"
                     visible: !banner.featured && !banner.removal && !!banner.group?.rows.some(r=>r.canCancel)
                     label: banner.group?.rows.length > 1 ? qsTr("Cancel all") : qsTr("Cancel")
                     onTrigger: surface.cancel(banner.group.rows,banner.group.title)
@@ -442,8 +453,9 @@ Item {
         readonly property bool pause: !settled && rows.some(r=>r.canPause)
         readonly property bool resume: !settled && rows.some(r=>r.canResume)
         readonly property real fraction: settled ? 0 : row ? Media.fraction(row) : group?.ratio || 0
+        readonly property bool touchActionLane: surface.compactTransferRows && !settled && buttons.width > 0
         width: parent.width
-        height: surface.phone ? 88 : 102
+        height: surface.stripHeight(settled)
         Glass {
             anchors.fill: parent
             backdrop: surface.wallpaper
@@ -495,8 +507,11 @@ Item {
         }
         Column {
             anchors.left: parent.left; anchors.leftMargin: thumb.status === Image.Ready ? thumb.width+18 : 16
-            anchors.right: buttons.left; anchors.rightMargin: 9
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: strip.touchActionLane ? parent.right : buttons.left
+            anchors.rightMargin: 9
+            anchors.top: strip.touchActionLane ? parent.top : undefined
+            anchors.topMargin: 8
+            anchors.verticalCenter: strip.touchActionLane ? undefined : parent.verticalCenter
             spacing: 5
             LabelText {
                 width: parent.width
@@ -519,7 +534,9 @@ Item {
         KeyboardAction {
             id: entry
             objectName: strip.row ? "transferItem_" + strip.row.id : ""
-            anchors.left: parent.left; anchors.right: buttons.left; height: parent.height
+            anchors.left: parent.left
+            anchors.right: strip.touchActionLane ? parent.right : buttons.left
+            height: strip.touchActionLane ? buttons.y : parent.height
             accessibleName: strip.title
             onInteractionActiveChanged: if (interactionActive) surface.follow(strip.image)
             onTriggered: {
@@ -532,8 +549,10 @@ Item {
         Row {
             id: buttons
             anchors.right: parent.right; anchors.rightMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
+            anchors.bottom: strip.touchActionLane ? parent.bottom : undefined
+            anchors.bottomMargin: 8
+            anchors.verticalCenter: strip.touchActionLane ? undefined : parent.verticalCenter
+            spacing: surface.phone ? surface.touchActionSpacing : 6
             Action {
                 visible: strip.settled
                 label: strip.deleting ? (strip.checked ? "✓" : "○") : qsTr("Open")
@@ -552,6 +571,7 @@ Item {
                 text: Math.floor(strip.fraction*100)+"%"
             }
             Action {
+                actionName: "pauseResume_" + (strip.row?.id || strip.group?.key || "")
                 visible: !strip.queued && (strip.pause || strip.resume)
                 label: strip.pause ? qsTr("Pause") : qsTr("Resume")
                 onTrigger: surface.control(strip.rows.filter(r=>strip.pause ? r.canPause : r.canResume),strip.pause?"pause":"resume")
@@ -572,6 +592,7 @@ Item {
                 visible: strip.dismissable.length > 0
                     || (!strip.settled && !!strip.row && !!strip.first.canCancel && strip.group?.rows.length > 1)
                 label: strip.dismissable.length ? qsTr("Dismiss") : "×"
+                accessibleLabel: surface.phone && !strip.dismissable.length ? qsTr("Cancel download") : label
                 onTrigger: strip.dismissable.length ? surface.control(strip.dismissable,"dismiss") : surface.cancel(strip.rows,strip.title)
             }
         }
@@ -608,7 +629,7 @@ Item {
             id: controls
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
+            spacing: surface.phone ? surface.touchActionSpacing : 6
             Action {
                 visible: song.removing
                 label: song.checked ? "✓" : "○"
@@ -622,8 +643,10 @@ Item {
                 onTrigger: surface.control([song.row],song.row.canRetry ? "retry" : song.row.canResume ? "resume" : "pause")
             }
             Action {
+                actionName: "songCancel_" + (song.row?.id || "")
                 visible: !song.settled && !!(song.row?.canDismiss || song.row?.canCancel)
                 label: song.row?.canDismiss ? qsTr("Dismiss") : "×"
+                accessibleLabel: surface.phone && !song.row?.canDismiss ? qsTr("Cancel download") : label
                 onTrigger: song.row.canDismiss ? surface.control([song.row],"dismiss") : surface.cancel([song.row],song.row.title)
             }
         }
@@ -640,7 +663,7 @@ Item {
         readonly property var entry: albumItem?.row || group?.rows[index] || null
         readonly property bool song: entry?.world === "vinyl" && entry?.kind === "music"
         width: content.width
-        height: song ? 64 : surface.phone ? 88 : 102
+        height: song ? 64 : surface.stripHeight(settled)
         readonly property real viewportY: (y || index * (height + content.spacing)) - scroll.contentY
         active: activeFocus || (viewportY > -3 * height && viewportY < scroll.height + 2 * height)
         sourceComponent: song ? trackComponent : stripComponent
@@ -722,7 +745,7 @@ Item {
     Flickable {
         id: scroll
         anchors.fill: parent
-        anchors.topMargin: 110
+        anchors.topMargin: tabs.y + tabs.height + 14
         anchors.bottomMargin: surface.owner.contentBottomInset
         clip: true
         contentWidth: width
@@ -799,6 +822,7 @@ Item {
                     delegate: Action {
                         required property string modelData
                         readonly property string world: modelData==="All"?"":modelData.toLowerCase()
+                        actionName: "downloadFilter_" + modelData
                         label: modelData
                         on: surface.filter===world
                         onTrigger: {surface.filter=world;scroll.contentY=0;focusArt.restart()}

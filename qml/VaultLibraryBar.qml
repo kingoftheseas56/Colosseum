@@ -10,6 +10,8 @@ Item {
     property bool matte: false
     property bool androidHost: Qt.platform.os === "android"
     property alias query: searchInput.text
+    readonly property bool touchLayout: (root.androidHost || root.Window.window?.androidHost === true)
+        && root.Window.window?.televisionMode !== true
     signal backRequested()
     signal minimizeRequested()
     signal fullscreenRequested()
@@ -63,16 +65,17 @@ Item {
     Rectangle {
         objectName: "vaultBrowseSearchField"; anchors.horizontalCenter: parent.horizontalCenter
         enabled: root.searchEnabled
-        y: root.stackedSearch ? 56 : (root.height - height) / 2
+        // The taller phone field still ends inside the stacked header, so the page below does not move.
+        y: root.stackedSearch ? (root.touchLayout ? 52 : 56) : (root.height - height) / 2
         width: root.stackedSearch ? parent.width - 32 : Math.min(400, parent.width - 2 * root.sideWidth)
-        height: 36; radius: height / 2
+        height: root.touchLayout ? 44 : 36; radius: height / 2
         color: root.matte ? theme.vaultImportInset : theme.glassTint
         border.width: 1
         border.color: root.matte ? (searchInput.activeFocus ? theme.vaultImportBrass : theme.vaultImportEdge)
             : (searchInput.activeFocus ? theme.gold : theme.edge)
         Image { anchors.left: parent.left; anchors.leftMargin: 13; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: "../assets/icons/search.svg"; opacity: 0.7 }
         TextInput {
-            id: searchInput; objectName: "vaultBrowseSearchInput"; anchors.fill: parent; anchors.leftMargin: 38; anchors.rightMargin: 36
+            id: searchInput; objectName: "vaultBrowseSearchInput"; anchors.fill: parent; anchors.leftMargin: 38; anchors.rightMargin: root.touchLayout ? 44 : 36
             activeFocusOnTab: root.Window.window?.televisionMode === true
             Keys.onPressed: event => {
                 if (activeFocusOnTab && event.key === Qt.Key_Select) {
@@ -93,6 +96,6 @@ Item {
             }
         }
         Text { anchors.fill: parent; anchors.leftMargin: 38; anchors.rightMargin: 12; verticalAlignment: Text.AlignVCenter; visible: searchInput.length === 0; text: "Search titles, people, filenames"; elide: Text.ElideRight; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: theme.vaultCaption }
-        VaultAction { objectName: "vaultHeaderClearSearch"; anchors.right: parent.right; width: 34; height: parent.height; text: "×"; accessibleName: "Clear search"; quiet: true; visible: searchInput.length > 0; onTriggered: { searchInput.text = ""; root.focusSearch() } }
+        VaultAction { objectName: "vaultHeaderClearSearch"; anchors.right: parent.right; width: root.touchLayout ? 44 : 34; height: parent.height; text: "×"; accessibleName: "Clear search"; quiet: true; visible: searchInput.length > 0; onTriggered: { searchInput.text = ""; root.focusSearch() } }
     }
 }

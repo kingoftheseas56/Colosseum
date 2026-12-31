@@ -358,6 +358,16 @@ Item {
             }
             if (current && current !== world && current.visible && current.enabled)
                 return
+            // A retained virtual grid can outlive a saved poster's visible region.
+            // Give its grid the keys without scrolling back to the clipped poster.
+            if (world._inside(target, world._retainedDiscover)) {
+                for (let owner = target.parent; owner && owner !== world._retainedDiscover; owner = owner.parent) {
+                    if (owner instanceof GridView && spatialNav._centerVisibleThroughClips(owner)) {
+                        owner.forceActiveFocus(Qt.OtherFocusReason)
+                        return
+                    }
+                }
+            }
         }
         world._trackDiscoverPosition()
         if (focusTopbar)

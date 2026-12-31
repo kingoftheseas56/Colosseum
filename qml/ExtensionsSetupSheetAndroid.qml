@@ -127,7 +127,7 @@ Item {
                 spacing: 16
 
                 Item {
-                    width: parent.width; height: 34
+                    width: parent.width; height: closeBox.height
                     Text {
                         anchors.left: parent.left; anchors.right: closeBox.left; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
@@ -140,7 +140,7 @@ Item {
                         id: closeBox
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 34; height: 34; radius: 17
+                        width: sheet.touchInput && !sheet.tvMode ? 44 : 34; height: width; radius: width / 2
                         color: closeAction.interactionActive ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
                         // "×", not the desktop sheet's "✕": Android's system font has no glyph for that one.
                         Text { anchors.centerIn: parent; text: "×"; color: theme.inkDim; font.pixelSize: 22 }
@@ -149,7 +149,7 @@ Item {
                             objectName: "extensionsSetupClose"
                             anchors.fill: parent
                             accessibleName: "Close setup"
-                            focusRadius: 17
+                            focusRadius: closeBox.radius
                             onTriggered: sheet.closeRequested()
                         }
                     }

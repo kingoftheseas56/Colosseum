@@ -150,6 +150,39 @@ TestCase {
         mouseRelease(rail, rail.width * .7, rail.height / 2)
         compare(commit.count, 1); compare(names(), "markJumpOrigin,seekInChapter"); verify(Math.abs(stub.calls[1][1] - .7) < .01)
     }
+    function test_touchScrubPreviewsAboveTheLaneAndCommitsOnRelease() {
+        make(false, true)
+        bar.width = 272
+        bar.touchControls = true
+        const rail = f("ChapterLine")
+        const bubble = f("TouchSeekPreview")
+        const touch = touchEvent(rail)
+        compare(rail.height, 44)
+        tc.forceActiveFocus()
+        touch.press(0, rail, 2, rail.height - 2).commit()
+        verify(bubble.visible)
+        verify(rail.y + rail.trackY - bubble.y - bubble.height >= 44)
+        verify(!rail.activeFocus)
+        verify(bubble.x >= rail.x)
+
+        touch.move(0, rail, rail.width - 2, rail.height - 2).commit()
+        // Qt can coalesce touch moves until the next frame. Observe the new
+        // position while the finger is still down, before release can seek.
+        tryVerify(() => preview.count >= 2 && bar.previewFraction > 0.98)
+        verify(bubble.visible)
+        verify(bubble.x + bubble.width <= rail.x + rail.width)
+        compare(stub.calls.length, 0)
+        touch.release(0, rail, rail.width - 2, rail.height - 2).commit()
+        compare(commit.count, 1)
+        compare(names(), "markJumpOrigin,seekInChapter")
+        verify(stub.calls[1][1] > 0.98)
+        verify(!bubble.visible)
+        verify(!rail.activeFocus)
+        rail.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Home)
+        compare(commit.count, 2)
+        compare(stub.calls[3][1], 0)
+    }
     function test_escapeCancelsScrub() { make(); var r = f("ChapterLine"); mousePress(r, 100, 10); keyClick(Qt.Key_Escape); mouseRelease(r, 200, 10); compare(stub.calls.length, 0); compare(commit.count, 0) }
     function test_chapterChangeCancelsScrub() { make(); var r = f("ChapterLine"); mousePress(r, 100, 10); stub.chapterIndex++; mouseRelease(r, 200, 10); compare(stub.calls.length, 0); compare(commit.count, 0) }
     function test_keyboardScrub() { make(); var r = f("ChapterLine"); r.forceActiveFocus(); keyClick(Qt.Key_Right); compare(stub.calls[1][1], 333/1200); keyClick(Qt.Key_Left); compare(stub.calls[3][1], 323/1200); keyClick(Qt.Key_Home); compare(stub.calls[5][1], 0); keyClick(Qt.Key_End); compare(stub.calls[7][1], 1) }

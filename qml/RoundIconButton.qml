@@ -13,6 +13,7 @@ KeyboardAction {
     property color ink: theme.ink
     property color rest: Qt.rgba(1, 1, 1, 0.10)
     property real symbolRotation: 0
+    property int iconSize: Math.round(height * 0.45)
     property bool tipAllowed: true
 
     implicitHeight: 38
@@ -38,14 +39,14 @@ KeyboardAction {
         spacing: 8
         MediaControlIcon {
             visible: root.symbol.length > 0
-            width: Math.round(root.height * 0.45); height: width
+            width: root.iconSize; height: width
             symbol: root.symbol; color: mark.tint
             rotation: root.symbolRotation
             Behavior on rotation { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
         }
         IconImage {
             visible: root.symbol.length === 0
-            width: Math.round(root.height * 0.45); height: width
+            width: root.iconSize; height: width
             sourceSize: Qt.size(48, 48)
             source: root.iconSource; color: mark.tint
         }

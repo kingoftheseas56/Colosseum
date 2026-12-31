@@ -11,6 +11,7 @@ Item {
     id: root
     objectName: "mangaChapterSeriesView"
     readonly property bool phoneNarrow: width < 760
+    readonly property bool phoneTouchTargets: phoneNarrow && root.Window.window?.["narrowPortrait"] === true
 
     property Item backdrop
     property string seriesId: ""              // canonical Colosseum identity (mal:N)
@@ -291,8 +292,12 @@ Item {
                         width: parent.width; spacing: 6
                         layoutDirection: root.phoneNarrow ? Qt.LeftToRight : Qt.RightToLeft
                         Row {
+                            id: chapterTools
                             spacing: 6
+                            readonly property real actionWidth: [batchAction, languageCombo, orderAction, selectAction]
+                                .reduce((total, action) => total + (action.visible ? action.width + spacing : 0), 0)
                             RoundIconButton {
+                                id: batchAction
                                 objectName: "mangaChapterBatch"
                                 visible: root.selecting && Object.keys(root.selected).length > 0
                                 label: qsTr("Download selected")
@@ -302,7 +307,9 @@ Item {
                             }
                             TextField {
                                 objectName: "mangaChapterSearch"
-                                width: root.phoneNarrow ? 130 : 162; height: 38
+                                width: root.phoneTouchTargets ? Math.max(0, Math.min(130, tools.width - chapterTools.actionWidth))
+                                    : root.phoneNarrow ? 130 : 162
+                                height: 38
                                 leftPadding: 33; rightPadding: 8
                                 placeholderText: Accessible.name; placeholderTextColor: theme.inkDim
                                 text: root.query; onTextEdited: root.query = text
@@ -328,7 +335,7 @@ Item {
                                 id: languageCombo
                                 objectName: "mangaLanguageCombo"
                                 visible: root.chapterLanguages.length > 0
-                                width: 38; height: 38; padding: 0
+                                width: root.phoneTouchTargets ? 44 : 38; height: width; padding: 0
                                 // The settings door is the menu's last line, so arrows and OK reach it too.
                                 model: [{ "code": "", "label": qsTr("Use preferred language") }].concat(root.chapterLanguages,
                                         [{ "code": "settings", "label": qsTr("Language settings") }])
@@ -410,12 +417,14 @@ Item {
                                 }
                             }
                             RoundIconButton {
+                                id: orderAction
                                 objectName: "mangaChapterOrder"
                                 label: root.newest ? qsTr("Newest first") : qsTr("Oldest first")
                                 symbol: "arrowDown"; symbolRotation: root.newest ? 180 : 0
                                 onTriggered: root.newest = !root.newest
                             }
                             RoundIconButton {
+                                id: selectAction
                                 objectName: "mangaChapterSelect"
                                 visible: root.batchAvailable && !!root.downloader && root.sourceEnabled && root.chapters.length > 0
                                 label: root.selecting ? qsTr("Stop selecting") : root.comic ? qsTr("Select issues") : qsTr("Select chapters")
@@ -687,6 +696,7 @@ Item {
                 }
                 Row {
                     id: buttons
+                    readonly property int actionSize: root.phoneTouchTargets ? 44 : 42
                     anchors.right: parent.right; anchors.rightMargin: row.side
                     y: root.phoneNarrow ? parent.height - height - 12 : Math.round((parent.height - height) / 2)
                     spacing: 8
@@ -702,7 +712,7 @@ Item {
                     RoundIconButton {
                         objectName: "mangaChapterRead_" + row.chapterId
                         visible: !root.selecting
-                        implicitHeight: 42; rest: "#8013141a"
+                        implicitHeight: buttons.actionSize; iconSize: 19; rest: "#8013141a"
                         marked: row.current && root.continueChapterReady
                         label: marked ? qsTr("Continue") : !row.onDevice && root.readLiveAvailable && !row.chapter.vaultSource
                             ? qsTr("Read Live") : qsTr("Read")
@@ -713,7 +723,7 @@ Item {
                         id: downloadAction
                         objectName: "mangaChapterDownload_" + row.chapterId
                         visible: !root.selecting && row.reachable && !!root.downloader
-                        implicitHeight: 42; rest: "#8013141a"
+                        implicitHeight: buttons.actionSize; iconSize: 19; rest: "#8013141a"
                         label: row.onDevice ? qsTr("Remove download of %1").arg(row.chapterLabel)
                             : row.inFlight ? qsTr("Cancel download of %1").arg(row.chapterLabel)
                             : row.needsDownload ? qsTr("Download %1 again").arg(row.chapterLabel)
@@ -735,7 +745,8 @@ Item {
                             ShapePath {
                                 strokeColor: theme.gold; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap
                                 PathAngleArc {
-                                    centerX: 21; centerY: 21; radiusX: 20; radiusY: 20; startAngle: -90
+                                    centerX: downloadAction.width / 2; centerY: downloadAction.height / 2
+                                    radiusX: centerX - 1; radiusY: centerY - 1; startAngle: -90
                                     sweepAngle: 360 * Math.max(.03, row.dlTotal ? row.dlDone / row.dlTotal : 0)
                                 }
                             }
@@ -744,7 +755,7 @@ Item {
                     RoundIconButton {
                         objectName: "mangaChapterCinematic_" + row.chapterId
                         visible: !root.selecting && root.cinematicAvailable && row.reachable
-                        implicitHeight: 42; rest: "#8013141a"
+                        implicitHeight: buttons.actionSize; iconSize: 19; rest: "#8013141a"
                         label: qsTr("Cinematic Reading")
                         iconSource: "../assets/icons/cinematic-reading.svg"
                         onTriggered: root.cinematicRequested(row.chapterId, row.chapterLabel)

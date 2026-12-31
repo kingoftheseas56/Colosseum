@@ -12,9 +12,11 @@ Button {
     property string iconPath: ""
     property int iconSize: 18
     property string accessibleName: text
+    readonly property bool touchLayout: (Qt.platform.os === "android" || control.Window.window?.androidHost === true)
+        && control.Window.window?.televisionMode !== true
     Theme { id: skin }
-    implicitWidth: Math.max(36, content.implicitWidth + 28)
-    implicitHeight: 38
+    implicitWidth: Math.max(control.touchLayout ? 44 : 36, content.implicitWidth + 28)
+    implicitHeight: control.touchLayout ? 44 : 38
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.name: accessibleName

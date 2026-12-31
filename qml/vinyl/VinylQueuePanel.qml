@@ -38,6 +38,12 @@ Popup {
     }
     onClosed: {if(returnFocus)returnFocus.forceActiveFocus(Qt.PopupFocusReason);}
     Theme { id: theme }
+    AdaptiveLayout {
+        id: adaptive
+        androidHost: Qt.platform.os === "android" || !!(root.backdrop && root.backdrop.Window.window && root.backdrop.Window.window.androidHost === true)
+    }
+    // Minimum input size on a phone; the drawings keep their desktop size.
+    readonly property real hit: adaptive.androidHost ? 44 : 0
     function controlIcon(symbol, selected) {
         var paths = {
             queueNext: '<path d="M3 5h13M3 10h9M3 15h6M13 17h8M18 14l3 3-3 3"/>',
@@ -62,30 +68,34 @@ Popup {
         property bool iconOnly: false
         property bool subtleFocus: false
         property bool selected: false
-        width: iconOnly || symbol.length || icon.toString().length ? 34 : Math.max(44,caption.implicitWidth+20)
-        height: 34
+        readonly property real faceWidth: iconOnly || symbol.length || icon.toString().length ? 34 : Math.max(44,caption.implicitWidth+20)
+        width: Math.max(root.hit,faceWidth)
+        height: Math.max(root.hit,34)
         focusRadius: 8
         focusOnPointer: false
         showFocusFrame: !subtleFocus
         accessibleName: label
         opacity: enabled ? 1 : 0.3
-        Rectangle {anchors.fill:parent;radius:8;color:action.interactionActive ? theme.glassTint : "transparent"}
-        Rectangle {x:0;anchors.verticalCenter:parent.verticalCenter;width:2;height:16;radius:1;color:theme.inkDim;visible:action.subtleFocus&&action.activeFocus}
-        Image {anchors.centerIn:parent;width:16;height:16;source:action.symbol.length ? root.controlIcon(action.symbol,action.selected) : action.icon;visible:action.symbol.length>0||action.icon.toString().length>0;opacity:0.85}
-        Rectangle {anchors.horizontalCenter:parent.horizontalCenter;y:parent.height-3;width:3;height:3;radius:2;color:theme.gold;visible:action.selected}
-        Text {id:caption;anchors.centerIn:parent;visible:!action.iconOnly&&!action.symbol.length&&!action.icon.toString().length;text:action.label;textFormat:Text.PlainText;color:action.selected ? theme.gold : theme.inkDim;font.family:theme.ui;font.pixelSize:12}
+        Item {
+            anchors.centerIn:parent;width:action.faceWidth;height:34
+            Rectangle {anchors.fill:parent;radius:8;color:action.interactionActive ? theme.glassTint : "transparent"}
+            Rectangle {x:0;anchors.verticalCenter:parent.verticalCenter;width:2;height:16;radius:1;color:theme.inkDim;visible:action.subtleFocus&&action.activeFocus}
+            Image {anchors.centerIn:parent;width:16;height:16;source:action.symbol.length ? root.controlIcon(action.symbol,action.selected) : action.icon;visible:action.symbol.length>0||action.icon.toString().length>0;opacity:0.85}
+            Rectangle {anchors.horizontalCenter:parent.horizontalCenter;y:parent.height-3;width:3;height:3;radius:2;color:theme.gold;visible:action.selected}
+            Text {id:caption;anchors.centerIn:parent;visible:!action.iconOnly&&!action.symbol.length&&!action.icon.toString().length;text:action.label;textFormat:Text.PlainText;color:action.selected ? theme.gold : theme.inkDim;font.family:theme.ui;font.pixelSize:12}
+        }
     }
     component SongAction: KeyboardAction {
         id: songAction
         property bool playNext: false
         width: (root.availableWidth - 8) / 2
-        height: 36
+        height: Math.max(root.hit, 36)
         enabled: root.canEnqueueSong
         focusOnPointer: false
         accessibleName: playNext ? qsTr("Play next") : qsTr("Add to queue")
         accessibleDescription: root.actionSongTitle
         opacity: enabled ? 1 : 0.35
-        Rectangle { anchors.fill: parent; radius: 8; color: songAction.interactionActive ? theme.glassHi : theme.glassTint; border.color: theme.edge }
+        Rectangle { width: parent.width; height: 36; anchors.verticalCenter: parent.verticalCenter; radius: 8; color: songAction.interactionActive ? theme.glassHi : theme.glassTint; border.color: theme.edge }
         Image { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; sourceSize: Qt.size(18,18); source: root.controlIcon(songAction.playNext ? "queueNext" : "queueAdd", false) }
         Text { x: 36; anchors.verticalCenter: parent.verticalCenter; text: songAction.accessibleName; color: theme.ink; font.family: theme.ui; font.pixelSize: 12 }
         onTriggered: root.enqueueViewedSong(playNext)
@@ -169,14 +179,16 @@ Popup {
                 readonly property string albumName: typeof root.pageData.albumFor==="function" && modelData.track ? root.pageData.albumFor(modelData.edition,modelData.track).name : String(modelData.edition.name || "")
                 readonly property bool playing:index===root.pageData.queueIndex
                 readonly property bool selected:(list.activeFocus && root.keyboardSelection && list.currentIndex===index)||playAction.activeFocus
-                width:list.width;height:54
+                // Too narrow to keep a readable title beside the controls: they take their own line.
+                readonly property bool stacked: root.hit>0 && width < rowActions.width+242
+                width:list.width;height:stacked ? 54+root.hit : 54
                 HoverHandler {id:rowHover}
                 Rectangle {anchors.fill:parent;radius:8;color:theme.glassTint;opacity:rowHover.hovered||row.selected ? 0.55 : row.playing ? 0.22 : 0}
                 Rectangle {x:0;anchors.verticalCenter:parent.verticalCenter;width:2;height:18;radius:1;color:theme.inkDim;visible:row.selected}
                 KeyboardAction {
                     id:playAction
                     objectName:"vinylQueuePlay_"+row.index
-                    width:Math.max(0,parent.width-110);height:parent.height
+                    width:row.stacked ? parent.width : Math.max(0,parent.width-rowActions.width-4);height:54
                     focusOnPointer:false;showFocusFrame:false
                     accessibleName:"Play "+row.modelData.title+(row.playing ? ", now playing" : "")
                     onActiveFocusChanged:if(activeFocus)list.currentIndex=row.index
@@ -191,9 +203,10 @@ Popup {
                     Text {anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;text:row.modelData.seconds>0 ? root.pageData.formatTime(row.modelData.seconds) : "";color:theme.inkDimmer;font.family:theme.ui;font.pixelSize:11}
                 }
                 Row {
+                    id: rowActions
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
+                    y: row.stacked ? 54 : (54 - height) / 2
+                    spacing: root.hit ? 8 : 2
                     Action { objectName: "vinylQueueUp_" + row.index; symbol: "up"; label: qsTr("Move %1 up").arg(row.modelData.title); enabled: row.index > 0; onTriggered: root.pageData.moveQueue(row.index, row.index - 1) }
                     Action { objectName: "vinylQueueDown_" + row.index; symbol: "down"; label: qsTr("Move %1 down").arg(row.modelData.title); enabled: row.index < list.count - 1; onTriggered: root.pageData.moveQueue(row.index, row.index + 1) }
                     Action { objectName: "vinylQueueRemove_" + row.index; symbol: "clear"; label: qsTr("Remove %1 from queue").arg(row.modelData.title); onTriggered: root.pageData.removeQueue(row.index) }

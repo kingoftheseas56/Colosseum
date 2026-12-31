@@ -43,6 +43,11 @@ Item {
     readonly property url coverSource: Data.coverUrl(book && book.cover)
     readonly property real sideInset: Math.min(theme.margin, width * 0.075)
     readonly property bool stackedActions: width < 600
+    readonly property bool touchPlayer: androidHost && root.Window.window?.televisionMode !== true
+    // A sideways phone can have less than a poster's height above the controls.
+    readonly property bool shortLandscape: touchPlayer && !stackedActions
+        && bar.y - contentTop < (saveAvailable ? 180 : 148)
+    readonly property bool raisedActions: stackedActions || shortLandscape
     readonly property real posterSize: Math.max(0, Math.min(290, width - 2 * sideInset,
         bar.y - contentTop - (stackedActions ? 132 : 96) - (seriesLine.length ? 14 : 0)))
 
@@ -75,7 +80,7 @@ Item {
         property string symbol: ""
         property bool selected: false
         width: label.length ? caption.implicitWidth + 48 : 34
-        height: 34
+        height: root.touchPlayer && label.length ? 44 : 34
         opacity: enabled ? 1 : 0.34
         focusOnPointer: false
         spaceActivates: true
@@ -132,7 +137,7 @@ Item {
         anchors.top: parent.top
         anchors.topMargin: 12
         anchors.right: parent.right
-        anchors.rightMargin: root.sideInset + (root.androidHost && root.stackedActions ? 48 : 0)
+        anchors.rightMargin: root.sideInset + (root.androidHost && root.raisedActions ? 48 : 0)
         onMinimizeRequested: root.minimizeRequested()
         onFullscreenRequested: root.fullscreenRequested()
         onQuitRequested: root.quitRequested()
@@ -141,7 +146,7 @@ Item {
     BackAction {
         objectName: "audiobookBack"
         x: root.sideInset
-        y: root.contentTop + (root.stackedActions ? -46 : 1)
+        y: root.contentTop + (root.raisedActions ? -46 : 1)
         width: Math.max(92, implicitWidth)
         height: 44
         labelSize: 13
@@ -154,7 +159,7 @@ Item {
     AddToCollectionsButton {
         objectName: "audiobookAddToCollections"
         x: root.width - width - root.sideInset
-        y: root.contentTop + (root.stackedActions ? -41 : 5)
+        y: root.contentTop + (root.raisedActions ? -41 : 5)
         reference: CollectionsReferences.book(Object.assign({}, root.book,
             { author: root.authorLine, isAudiobook: true }))
         iconOnly: true
@@ -163,6 +168,7 @@ Item {
     RoundedPosterImage {
         id: poster
         objectName: "audiobookPoster"
+        visible: !root.shortLandscape
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.contentTop
         width: root.posterSize
@@ -175,7 +181,7 @@ Item {
     PageAction {
         id: chaptersButton
         objectName: "audiobookChaptersButton"
-        x: root.stackedActions ? root.width / 2 - width - 4 : poster.x - width - 44
+        x: root.shortLandscape ? root.sideInset : root.stackedActions ? root.width / 2 - width - 4 : poster.x - width - 44
         y: root.stackedActions ? identity.y + identity.height + 8 : poster.y
         label: qsTr("Chapters")
         path: "M9 6h11M9 12h11M9 18h11M4 6h.2M4 12h.2M4 18h.2"
@@ -187,9 +193,10 @@ Item {
     }
 
     PageAction {
+        id: readAlongButton
         objectName: "audiobookReadAlong"
         visible: !root.book.bundle
-        x: root.stackedActions ? root.width / 2 + 4 : poster.x + poster.width + 44
+        x: root.shortLandscape ? root.width - root.sideInset - width : root.stackedActions ? root.width / 2 + 4 : poster.x + poster.width + 44
         y: chaptersButton.y
         label: qsTr("Read along")
         path: "M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2ZM12 6v15"
@@ -201,8 +208,8 @@ Item {
     PageAction {
         id: saveButton
         objectName: "audiobookSave"
-        x: poster.x
-        y: poster.y + poster.height + 12
+        x: root.shortLandscape ? readAlongButton.x - width - 8 : poster.x
+        y: root.shortLandscape ? root.contentTop + 5 : poster.y + poster.height + 12
         visible: root.saveAvailable
         symbol: root.saved ? "saved" : "save"
         selected: root.saved
@@ -212,9 +219,12 @@ Item {
 
     Column {
         id: identity
+        visible: !root.shortLandscape || !root.chaptersOpen
         anchors.horizontalCenter: parent.horizontalCenter
-        y: (root.saveAvailable ? saveButton.y + saveButton.height : poster.y + poster.height) + 8
-        width: Math.min(420, root.width - 2 * root.sideInset)
+        y: root.shortLandscape ? root.contentTop + (chaptersButton.height - height) / 2
+            : (root.saveAvailable ? saveButton.y + saveButton.height : poster.y + poster.height) + 8
+        width: root.shortLandscape ? Math.max(0, 2 * ((root.saveAvailable ? saveButton.x : readAlongButton.x) - root.width / 2 - 8))
+            : Math.min(420, root.width - 2 * root.sideInset)
 
         Text {
             objectName: "audiobookIdentity"
@@ -257,13 +267,17 @@ Item {
         id: chaptersPanel
         objectName: "audiobookChapters"
         visible: root.chaptersOpen && root.hasChapters
-        x: Math.min(44, root.sideInset)
-        y: poster.y + (root.stackedActions ? 0 : 42)
-        width: root.stackedActions ? Math.min(250, root.width - 2 * x)
+        x: root.shortLandscape ? (root.width - width) / 2 : Math.min(44, root.sideInset)
+        y: root.shortLandscape ? Math.max(0, Math.min(root.contentTop, bar.y - 4 - 2 * chapterView.rowHeight))
+            : root.stackedActions ? poster.y : chaptersButton.y + chaptersButton.height + (root.touchPlayer ? 4 : 8)
+        width: root.shortLandscape ? Math.min(250, identity.width)
+            : root.stackedActions && root.touchPlayer ? root.width - 2 * x
+            : root.stackedActions ? Math.min(250, root.width - 2 * x)
             : Math.max(0, Math.min(250, poster.x - x - 8))
-        height: Math.max(0, (root.stackedActions ? chaptersButton.y - 8 : bar.y - 18) - y)
+        height: Math.max(0, (root.stackedActions ? chaptersButton.y - 8 : bar.y - (root.touchPlayer ? 4 : 18)) - y)
         radius: 10
-        color: root.stackedActions ? "#f01a1b23" : "transparent"
+        color: root.raisedActions ? (root.touchPlayer ? "#1a1b23" : "#f01a1b23") : "transparent"
+        z: root.shortLandscape ? 1 : 0
         Keys.onEscapePressed: {
             root.chaptersOpen = false
             chaptersButton.forceActiveFocus(Qt.ShortcutFocusReason)
@@ -277,7 +291,7 @@ Item {
 
         ListView {
             id: chapterView
-            readonly property int rowHeight: 34
+            readonly property int rowHeight: root.touchPlayer ? 44 : 34
             objectName: "audiobookChapterList"
             anchors.fill: parent
             clip: true
@@ -299,6 +313,7 @@ Item {
                 width: Math.max(0, chapterView.width - 8)
                 height: chapterView.rowHeight
                 focusOnPointer: false
+                pointerEnabled: !root.touchPlayer
                 focusRadius: 8
                 accessibleName: ChapterLabels.display(modelData, index, qsTr("Chapter %1"))
                 accessibleDescription: current ? qsTr("Playing now")
@@ -312,11 +327,17 @@ Item {
                     root.session.markJumpOrigin()
                     root.session.goToChapter(index)
                 }
+                TapHandler {
+                    id: rowTap
+                    enabled: root.touchPlayer && row.enabled
+                    gesturePolicy: TapHandler.DragThreshold
+                    onTapped: row.activate(Qt.MouseFocusReason)
+                }
                 Rectangle {
                     objectName: "audiobookChapterHighlight_" + row.index
                     anchors.fill: parent
                     radius: 8
-                    color: row.current || row.interactionActive ? "#18ffffff" : "transparent"
+                    color: row.current || row.interactionActive || rowTap.pressed ? "#18ffffff" : "transparent"
                 }
                 Text {
                     anchors.left: parent.left
@@ -398,6 +419,7 @@ Item {
     AudiobookControlBar {
         id: bar
         objectName: "audiobookListenBar"
+        z: root.touchPlayer && scrubbing ? 3 : 0
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -406,6 +428,7 @@ Item {
         anchors.bottomMargin: 18 + root.contentBottomInset
         session: root.session
         wide: true
+        touchControls: root.touchPlayer
         playbackAvailable: root.playbackReady && !root.playbackError
         bookTitle: root.bookTitle
         coverSource: root.coverSource

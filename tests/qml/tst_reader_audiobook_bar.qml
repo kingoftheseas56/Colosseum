@@ -160,6 +160,11 @@ TestCase {
     }
     function cleanup() { if (shell) shell.destroy(); if (stub) stub.destroy(); shell = null; chrome = null; stub = null; wait(0) }
     function named(n) { return findChild(shell, n) }
+    function tap(item, x, y) {
+        const points = touchEvent(item)
+        points.press(0, item, x, y).commit()
+        points.release(0, item, x, y).commit()
+    }
     function test_rememberedStreamWaitsForReadAlong() {
         stub.ready = false
         stub.activePairKey = ""
@@ -191,13 +196,26 @@ TestCase {
         shell.toggleReadAndListen()
         compare(asked, ["test-recording", ""])
     }
-    function test_returnToNarration() {
+    function test_returnToNarration_data() {
+        return [
+            { tag: "desktop", touchInput: false, height: 34 },
+            { tag: "touch", touchInput: true, height: 44 }
+        ]
+    }
+    function test_returnToNarration(data) {
+        chrome.touchInput = data.touchInput
         shell.openBook("legacy.epub", "test-recording")
         shell.readAlongFollowState = "detached"
         verify(stub.paused)
         const before = controller.returns
-        shell.returnToNarration()
-        compare(controller.returns, before + 1)
+        const chip = named("readAlongReturnToNarration")
+        tryCompare(chip, "visible", true)
+        compare(chip.height, data.height)
+        if (data.touchInput)
+            tap(chip, chip.width / 2, 4)
+        else
+            mouseClick(chip)
+        tryCompare(controller, "returns", before + 1)
         verify(!stub.paused)
         verify(shell.pendingReadAlongJump)
         verify(!shell.readAlongFollowDetached)
@@ -384,21 +402,37 @@ TestCase {
         const hud = named("readAlongHud")
         hud.singleRow = true
         const dock = named("readerNarrationSettings").dock
-        function checkRow() {
-            compare(dock.height, 54)
+        function checkRow(expectedHeight = 54) {
+            tryCompare(dock, "height", expectedHeight)
             compare(dock.y + dock.height, chrome.height)
             verify(!chrome.touchStyleOpen)
         }
-        for (const width of [320, 390, 720]) {
+        for (const width of [320, 360, 390, 720]) {
             shell.width = width
             shell.height = 960
             checkRow()
-            mouseClick(named("readAlongTools"))
+            const tools = named("readAlongTools")
+            tap(tools, tools.width / 2, tools.height / 2)
             verify(!named("readAlongPlay").visible)
-            const close = named("readAlongClose")
-            verify(close.visible && named("readAlongMinimize").visible)
-            tryVerify(()=>close.mapToItem(hud,close.width,0).x <= named("readAlongTools").mapToItem(hud,0,0).x)
-            checkRow()
+            checkRow(width === 320 ? 98 : 54)
+            const settings = ["Speed", "FontButton", "PaperToggle", "MotionButton", "Minimize", "Close"]
+                .map(control => named("readAlong" + control))
+            tryVerify(() => {
+                const regions = settings.map(control => {
+                    const point = control.mapToItem(hud, 0, 0)
+                    return Qt.rect(point.x, point.y, control.width, control.height)
+                })
+                const back = named("readAlongBack")
+                const left = back.mapToItem(hud, back.width, 0).x
+                const right = tools.mapToItem(hud, 0, 0).x
+                return new Set(regions.map(region => region.y)).size === (width === 320 ? 2 : 1)
+                    && regions.every((region, i) => settings[i].visible
+                        && region.width >= 44 && region.height >= 44 && region.x >= left
+                        && region.x + region.width <= right && region.y >= 0 && region.y + region.height <= hud.height
+                        && regions.slice(i + 1).every(other => region.x + region.width <= other.x
+                            || other.x + other.width <= region.x || region.y + region.height <= other.y
+                            || other.y + other.height <= region.y))
+            })
             for (const control of ["FontButton", "PaperToggle", "MotionButton"]) {
                 mouseClick(named("readAlong" + control))
                 verify(named("readAlongNextOption").visible)

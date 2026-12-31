@@ -57,13 +57,18 @@ Item {
         return copy;
     }
     Theme { id: theme }
+    AdaptiveLayout {
+        id: adaptive
+        androidHost: Qt.platform.os === "android" || root.Window.window?.androidHost === true
+    }
+    readonly property real arrowHit: adaptive.androidHost ? 44 : 30
     component PageArrow: KeyboardAction {
         id: arrow
         property string glyph: ""
-        implicitWidth: 30; implicitHeight: 30
+        implicitWidth: root.arrowHit; implicitHeight: root.arrowHit
         focusRadius: 15
         Rectangle {
-            anchors.fill: parent; radius: 15
+            anchors.centerIn: parent; width: 30; height: 30; radius: 15
             color: arrow.interactionActive ? theme.glassHi : "#0dffffff"
             border.width: 1; border.color: "#1affffff"
         }
@@ -76,7 +81,7 @@ Item {
     }
     Item {
         id: header
-        width: parent.width; height: root.compact ? 26 : 38
+        width: parent.width; height: Math.max(root.compact ? 26 : 38, adaptive.androidHost ? root.arrowHit : 0)
         Text { anchors.verticalCenter: parent.verticalCenter; text:qsTr("The Crate"); textFormat:Text.PlainText; color:theme.ink; font.family:theme.display; font.pixelSize:24 }
         Row {
             id: arrows

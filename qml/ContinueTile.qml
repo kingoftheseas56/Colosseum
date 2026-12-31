@@ -8,7 +8,7 @@
 //            (Hemanth 2026-07-05: nothing floats outside a card).
 //
 // Shared everywhere: clamped gold progress, 46px resume circle, whole-tile hover (film + gold
-// edge), hover-revealed ✕ remove, ✓ watched face, and the reliable cover pipeline — instant
+// edge), corner remove, ✓ watched face, and the reliable cover pipeline — instant
 // c1→c2 gradient beneath, decode-capped async cover fading in over 220ms, ONE retry on error,
 // gradient persists on failure so a tile never renders blank or broken. AniList title-fallback
 // runs for manga ONLY (coverless western comics keep the gradient — they were being searched
@@ -61,6 +61,10 @@ Item {
     signal removeRequested()
 
     readonly property bool isHome: variant === "home"
+    readonly property int homeArtWidth: 112
+    readonly property bool touchRemove: (isHome || downloadTile)
+        && (Qt.platform.os === "android" || tile.Window.window?.androidHost === true)
+        && tile.Window.window?.televisionMode !== true
     readonly property string kind: entry.kind !== undefined ? entry.kind : ""
     readonly property bool isReadAlong: kind === "book" && !!entry.resume?.readAlongKey
     readonly property bool isCinematic: (isMangaReading || kind === "comic") && entry.resume?.cinematic === true
@@ -205,20 +209,20 @@ Item {
         // so only the outer corners round.
         Item {
             id: homeArtMask
-            width: 112; height: tile.height
+            width: tile.homeArtWidth; height: tile.height
             visible: false
             layer.enabled: true
             Rectangle { anchors.fill: parent; anchors.rightMargin: -14; radius: 14; color: "white" }
         }
         Item {
-            width: 112; height: parent.height
+            width: tile.homeArtWidth; height: parent.height
             CoverArt { anchors.fill: parent; decodeW: 224; decodeH: 296 }
             layer.enabled: true
             layer.effect: MultiEffect { maskEnabled: true; maskSource: homeArtMask }
         }
         // info column — badge pinned top, title/sub/progress pinned bottom (no fragile spacers)
         Item {
-            anchors.left: parent.left; anchors.leftMargin: 112 + 15
+            anchors.left: parent.left; anchors.leftMargin: tile.homeArtWidth + 15
             anchors.right: parent.right; anchors.rightMargin: 15
             anchors.top: parent.top; anchors.topMargin: 14
             anchors.bottom: parent.bottom; anchors.bottomMargin: 12
@@ -407,7 +411,7 @@ Item {
     Rectangle {
         id: resumeButton
         width: 46; height: 46; radius: 23
-        x: tile.isHome ? 56 - width / 2 : (parent.width - width) / 2
+        x: ((tile.isHome ? tile.homeArtWidth : parent.width) - width) / 2
         anchors.verticalCenter: parent.verticalCenter
         color: rbHov.hovered ? Qt.rgba(0, 0, 0, 0.80) : Qt.rgba(0, 0, 0, 0.55)
         border.width: 1.5; border.color: Qt.rgba(1, 1, 1, 0.9)
@@ -459,21 +463,23 @@ Item {
         }
     }
 
-    // ── shared: hover-revealed ✕ remove ──
+    // ── shared: corner remove (always visible on touch and download tiles) ──
     Rectangle {
         id: removeBtn
         width: 24; height: 24; radius: 12
-        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 8
+        anchors.top: parent.top; anchors.topMargin: 8
+        anchors.right: parent.right
+        // Keep the touch affordance on Home artwork even when the card extends past the rail viewport.
+        anchors.rightMargin: tile.touchRemove && tile.isHome ? tile.width - tile.homeArtWidth + 8 : 8
         color: rmMa.containsMouse ? Qt.rgba(0, 0, 0, 0.85) : Qt.rgba(0, 0, 0, 0.62)
         border.width: 1; border.color: theme.edge
-        opacity: tile.downloadTile || rootMa.containsMouse || rmMa.containsMouse || removeKeyboardAction.activeFocus ? 1 : 0
+        opacity: tile.touchRemove || tile.downloadTile || rootMa.containsMouse
+                 || rmMa.containsMouse || removeKeyboardAction.activeFocus ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 150 } }
         Image { anchors.centerIn: parent; visible: tile.downloadTile
                 width: 15; height: 15; source: tile.downloadTile ? "../assets/icons/download-trash.svg" : "" }
         Text { anchors.centerIn: parent; visible: !tile.downloadTile; text: "✕"
                color: rmMa.containsMouse ? theme.ink : theme.inkDim; font.pixelSize: 11 }
-        MouseArea { id: rmMa; anchors.fill: parent; hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor; onClicked: tile.removeRequested() }
         KeyboardAction {
             id: removeKeyboardAction
             objectName: tile.entry && tile.entry.id !== undefined
@@ -485,6 +491,18 @@ Item {
             focusRadius: removeBtn.radius
             onTriggered: tile.removeRequested()
         }
+    }
+    MouseArea {
+        id: rmMa
+        anchors.top: parent.top
+        anchors.topMargin: tile.touchRemove ? 0 : removeBtn.anchors.topMargin
+        anchors.right: removeBtn.right
+        // The top 44 units clear the centered Resume target even on a 148-unit square cover.
+        width: tile.touchRemove ? 44 : removeBtn.width
+        height: tile.touchRemove ? 44 : removeBtn.height
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: tile.removeRequested()
     }
 
     Rectangle {

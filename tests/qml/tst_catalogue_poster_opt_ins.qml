@@ -16,6 +16,37 @@ TestCase {
         activated.target=null; activated.clear()
         contextAction.target=null; contextAction.clear()
     }
+    function test_sameTitleDifferentRowIsNeverHidden_data() {
+        return [{tag:"fileId",first:{title:"Fixture",fileId:"f1",kind:"movie"},second:{title:"Fixture",fileId:"f2",kind:"movie"}},
+                {tag:"keyless",first:{title:"Fixture"},second:{title:"Fixture"}},
+                {tag:"untitled",first:{kind:"movie"},second:{kind:"movie"}}]
+    }
+    function test_sameTitleDifferentRowIsNeverHidden(data) {
+        const card=createTemporaryObject(cardComponent,testCase,{contextActionText:"Hide from Vault"})
+        card.item=data.first
+        contextAction.target=card
+        mouseClick(card,30,30,Qt.RightButton)
+        const menu=findChild(card,"catalogueContextMenu")
+        tryCompare(menu,"opened",true)
+        card.item=data.second
+        findChild(card,"catalogueContextAction").triggered()
+        compare(contextAction.count,0)
+        tryCompare(menu,"visible",false)
+    }
+    function test_refreshedRowKeepsItsMenu() {
+        const card=createTemporaryObject(cardComponent,testCase,{contextActionText:"Hide from Vault"})
+        card.item={title:"First title",id:"first"}
+        let hidden=null
+        card.contextActionTriggered.connect(row => hidden=row)
+        mouseClick(card,30,30,Qt.RightButton)
+        const menu=findChild(card,"catalogueContextMenu")
+        tryCompare(menu,"opened",true)
+        const refreshed={title:"First title",id:"first"}
+        card.item=refreshed
+        compare(menu.opened,true)
+        findChild(card,"catalogueContextAction").triggered()
+        verify(hidden === refreshed)
+    }
     function test_contextMenuIsLazyAndDoesNotActivate() {
         const row={title:"Local title",fileId:"original"}
         const card=createTemporaryObject(cardComponent,testCase,

@@ -51,8 +51,11 @@ TestCase {
         host.requestActivate()
         const component = Qt.createComponent(Qt.resolvedUrl("../../qml/" + data.file + ".qml"))
         compare(component.status, Component.Ready, component.errorString())
-        const page = createTemporaryObject(component, host.contentItem, properties)
+        const page = createTemporaryObject(component, host.contentItem)
         verify(page !== null)
+        // The title page clears metadata during initialization.
+        for (const name of Object.keys(properties))
+            page[name] = properties[name]
         page.width = Qt.binding(() => host.width)
         page.height = Qt.binding(() => host.height)
         return page

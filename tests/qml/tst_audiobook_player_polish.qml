@@ -47,7 +47,7 @@ Item {
         name: "AudiobookPlayerPolish"
         when: windowShown
         readonly property url missingCover: Qt.resolvedUrl("fixtures/no-audiobook-cover.png")
-        readonly property url validCover: Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg")
+        readonly property url bundledWallpaper: Qt.resolvedUrl("../../assets/wallpaper/colosseum-tide.jpg")
 
         function wallpaper(backdrop) {
             // Get the art used by the room's standard blur pass, whose inputs are ordinary Images.
@@ -58,7 +58,7 @@ Item {
             const backdrop = createTemporaryObject(backdropComponent, root, { source: missingCover })
             verify(backdrop)
             tryVerify(function () { return wallpaper(backdrop).status === Image.Ready })
-            compare(String(wallpaper(backdrop).source), String(validCover))
+            compare(String(wallpaper(backdrop).source), String(bundledWallpaper))
 
             const nextCover = Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg?new-cover")
             backdrop.source = nextCover
@@ -71,7 +71,7 @@ Item {
                 { source: missingCover, contentStore: offlineStore })
             verify(backdrop)
             tryVerify(function () { return wallpaper(backdrop).status === Image.Ready })
-            compare(String(wallpaper(backdrop).source), String(validCover))
+            compare(String(wallpaper(backdrop).source), String(bundledWallpaper))
         }
 
         function test_badCoverUsesHousePoster() {

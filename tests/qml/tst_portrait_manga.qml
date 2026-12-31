@@ -156,14 +156,19 @@ TestCase {
 
         for (const name of bar.commands) {
             const item = findChild(bar, "readerCommand_" + name)
-            const label = item.children.find(child => child.text === bar.labelFor(name))
+            const icon = findChild(item, "readerCommandIcon")
+            const action = findChild(item, "readerCommandAction")
             const origin = item.mapToItem(bar, 0, 0)
             verify(origin.x >= 0 && origin.x + item.width <= bar.width, name + " fits")
-            verify(label.visible && label.y + label.contentHeight <= item.height,
-                   name + " label fits inside the command height")
+            verify(icon && icon.visible && icon.y >= 0 && icon.y + icon.height <= item.height,
+                   name + " icon fits inside the command height")
+            compare(icon.kind, bar.glyphFor(name))
+            verify(action && action.visible)
+            compare(action.Accessible.name, bar.labelFor(name))
             const x = bar.anchorFor(name)
             verify(Math.abs(x - (origin.x + item.width / 2)) < 1, name + " has a correct popover anchor")
             mouseClick(bar, Math.round(x), Math.round(item.height / 2))
+            compare(spy.count, bar.commands.indexOf(name) + 1)
             compare(spy.signalArguments[spy.count - 1][0], name)
         }
         compare(spy.count, bar.commands.length)

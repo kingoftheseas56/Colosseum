@@ -7,6 +7,10 @@ import "BiblioLibraryApi.js" as Api
 
 Item {
     id: root
+    AdaptiveLayout {
+        id: adaptive
+        androidHost: Qt.platform.os === "android" || !!(root.Window.window && root.Window.window.androidHost === true)
+    }
     property bool touchInput: Qt.platform.os === "android"
 
     // Keep the retained page's filters and scroll position, but defer its potentially large
@@ -262,7 +266,9 @@ Item {
             id: searchField
             objectName: "biblioLibrarySearch"
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            width: 250; height: 38; leftPadding: 16; rightPadding: 16
+            width: 250; height: adaptive.androidHost ? 44 : 38; leftPadding: 16; rightPadding: 16
+            // The input grows on a touch host; the drawn field stays 38 high.
+            topInset: adaptive.androidHost ? 3 : 0; bottomInset: topInset
             placeholderText: "Search by title or author"; placeholderTextColor: theme.inkDimmer
             color: theme.ink; selectionColor: theme.gold; selectedTextColor: "#111111"
             font.family: theme.ui; font.pixelSize: 14
@@ -281,23 +287,44 @@ Item {
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: header.bottom
         height: filters.implicitHeight + 20; z: 19
 
-        component BiblioFilterPill: Rectangle {
+        component BiblioFilterPill: Item {
+            id: pill
             property string label: ""
             property bool active: false
             signal picked()
-            implicitWidth: pillText.implicitWidth + 30; height: 34; radius: 14
-            color: active ? theme.gold : (pillHover.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent")
-            border.width: active ? 0 : 1; border.color: Qt.rgba(1, 1, 1, 0.14)
-            Behavior on color { ColorAnimation { duration: 130 } }
-            Text {
-                id: pillText; anchors.centerIn: parent; text: parent.label
-                color: parent.active ? "#17120a" : theme.ink
-                font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+            implicitWidth: Math.max(adaptive.androidHost ? 44 : 0, pillText.implicitWidth + 30)
+            height: adaptive.androidHost ? 44 : 34
+            Rectangle {
+                id: face
+                anchors.centerIn: parent; width: parent.width; height: 34; radius: 14
+                color: pill.active ? theme.gold : (pillHover.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent")
+                border.width: pill.active ? 0 : 1; border.color: Qt.rgba(1, 1, 1, 0.14)
+                Behavior on color { ColorAnimation { duration: 130 } }
+                Text {
+                    id: pillText; anchors.centerIn: parent; text: pill.label
+                    color: pill.active ? "#17120a" : theme.ink
+                    font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+                }
             }
             HoverHandler { id: pillHover }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: parent.picked() }
-            KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: parent.label; focusRadius: parent.radius
-                onTriggered: parent.picked() }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pill.picked() }
+            KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: pill.label; focusRadius: face.radius
+                onTriggered: pill.picked() }
+        }
+
+        // A group stays one row on desktop; a touch host wraps it when the page is narrower.
+        component FilterGroup: Flow {
+            spacing: 8
+            width: {
+                let total = -spacing
+                for (const child of children)
+                    if (child.width > 0) total += child.width + spacing
+                return adaptive.androidHost ? Math.min(total, filters.width) : total
+            }
+        }
+        component FilterDivider: Item {
+            width: 1; height: adaptive.androidHost ? 44 : 34
+            Rectangle { width: 1; height: 22; anchors.centerIn: parent; color: theme.edge }
         }
 
         Flow {
@@ -306,8 +333,7 @@ Item {
             anchors.margins: root.width < 640 ? 16 : Math.max(64, theme.margin)
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
 
-            Row {
-                spacing: filters.spacing
+            FilterGroup {
                 Repeater {
                     model: [ { key: "added", label: "Recently added" }, { key: "lastRead", label: "Last read" },
                              { key: "az", label: "A–Z" } ]
@@ -318,9 +344,8 @@ Item {
                     }
                 }
             }
-            Row {
-                spacing: filters.spacing
-                Rectangle { width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: theme.edge }
+            FilterGroup {
+                FilterDivider {}
                 Repeater {
                     model: [ { key: "", label: "All" }, { key: "inProgress", label: "In Progress" } ]
                     delegate: BiblioFilterPill {
@@ -330,9 +355,8 @@ Item {
                     }
                 }
             }
-            Row {
-                spacing: filters.spacing
-                Rectangle { width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: theme.edge }
+            FilterGroup {
+                FilterDivider {}
                 Repeater {
                     model: [ { key: "book", label: qsTr("Books") },
                              { key: "audiobook", label: qsTr("Audiobooks") } ]
@@ -711,7 +735,7 @@ Item {
             property bool warn: false
             readonly property bool keyboardSelected: menuPanel.activeFocus && root.menuActionIndex(actionId) === menuPanel.currentIndex
             signal picked()
-            width: parent ? parent.width : 0; height: 38
+            width: parent ? parent.width : 0; height: adaptive.androidHost ? 44 : 38
             Rectangle {
                 anchors.fill: parent; anchors.margins: 2; radius: 9
                 color: miHover.hovered || parent.keyboardSelected ? Qt.rgba(1, 1, 1, 0.09) : "transparent"
@@ -735,7 +759,7 @@ Item {
                 objectName: "biblioLibraryMenuItem_resume"
                 actionId: "resume"; label: "Resume"
                 visible: root.menuRow && root.menuRow.canResume
-                height: visible ? 38 : 0
+                height: visible ? (adaptive.androidHost ? 44 : 38) : 0
                 onPicked: root.triggerMenuAction("resume")
             }
             BiblioMenuItem {
@@ -751,7 +775,7 @@ Item {
                 objectName: "biblioLibraryMenuItem_remove"
                 actionId: "remove"; label: "Remove from Library"; warn: true
                 visible: root.menuRow !== null && root.menuRow.canRemove !== false
-                height: visible ? 38 : 0
+                height: visible ? (adaptive.androidHost ? 44 : 38) : 0
                 onPicked: root.triggerMenuAction("remove")
             }
         }

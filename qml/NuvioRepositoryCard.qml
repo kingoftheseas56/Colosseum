@@ -16,6 +16,8 @@ Rectangle {
     radius: 10
     color: "#66141820"
     border.color: theme.edge
+    readonly property bool touchTargets: (Qt.platform.os === "android" || card.Window.window?.androidHost === true)
+        && card.Window.window?.televisionMode !== true
 
     Theme { id: theme }
 
@@ -25,10 +27,16 @@ Rectangle {
         anchors.margins: 10
         spacing: 6
 
-        RowLayout {
+        GridLayout {
+            id: head
+            readonly property real actionsWidth: pluginsAction.implicitWidth + refreshAction.implicitWidth
+                                                 + removeAction.implicitWidth + 16
+            // On a phone the three buttons move under the name when they would squeeze it out.
+            readonly property bool crowded: card.touchTargets && card.width - 20 < actionsWidth + 128
             Layout.fillWidth: true
-            spacing: 8
-
+            columns: crowded ? 1 : 2
+            columnSpacing: 8
+            rowSpacing: 6
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
@@ -52,21 +60,31 @@ Rectangle {
                 }
             }
 
-            ExtensionsActionButton {
-                objectName: "nuvioRepoPlugins_" + card.repository.id
-                text: card.expanded ? qsTr("Hide") : qsTr("Plugins")
-                onClicked: card.disclosureRequested()
-            }
-            ExtensionsActionButton {
-                text: qsTr("Refresh")
-                enabled: !card.busy
-                onClicked: card.refreshRequested()
-            }
-            ExtensionsActionButton {
-                text: qsTr("Remove")
-                destructive: true
-                enabled: !card.busy
-                onClicked: card.removeRequested()
+            Flow {
+                Layout.fillWidth: head.crowded
+                Layout.preferredWidth: head.actionsWidth
+                Layout.minimumWidth: head.crowded ? 0 : head.actionsWidth
+                spacing: 8
+
+                ExtensionsActionButton {
+                    id: pluginsAction
+                    objectName: "nuvioRepoPlugins_" + card.repository.id
+                    text: card.expanded ? qsTr("Hide") : qsTr("Plugins")
+                    onClicked: card.disclosureRequested()
+                }
+                ExtensionsActionButton {
+                    id: refreshAction
+                    text: qsTr("Refresh")
+                    enabled: !card.busy
+                    onClicked: card.refreshRequested()
+                }
+                ExtensionsActionButton {
+                    id: removeAction
+                    text: qsTr("Remove")
+                    destructive: true
+                    enabled: !card.busy
+                    onClicked: card.removeRequested()
+                }
             }
         }
 
@@ -91,6 +109,8 @@ Rectangle {
                 Switch {
                     id: pluginSwitch
                     enabled: !card.busy
+                    implicitHeight: Math.max(card.touchTargets ? 44 : 0, implicitIndicatorHeight + topPadding + bottomPadding,
+                                             implicitContentHeight + topPadding + bottomPadding)
                     checked: plugin.modelData.enabled
                     objectName: "nuvioPluginToggle_" + card.repository.id + "_" + plugin.modelData.id
                     Accessible.name: qsTr("Enable %1").arg(plugin.modelData.name)

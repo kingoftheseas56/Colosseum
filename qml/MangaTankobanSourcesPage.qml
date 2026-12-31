@@ -1089,7 +1089,9 @@ Item {
                     && String(row.modelData.infoHash || "") === sheet.pickedHash
                 readonly property bool carriesDisc: row.isPickRow && sheet.livePhase.length > 0
                 readonly property bool dimmed: sheet.livePhase.length > 0 && !row.carriesDisc
-                height: sheet.narrowPortrait ? 150 : wideRow.implicitHeight
+                height: sheet.narrowPortrait
+                    ? Math.max(150, phoneAction.visible ? sourceText.implicitHeight + 12 : 0)
+                    : wideRow.implicitHeight
                 opacity: row.dimmed ? 0.7 : 1
                 Behavior on opacity { NumberAnimation { duration: 180 } }
 
@@ -1188,18 +1190,30 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 
-                        Row {
-                            spacing: 12
+                        Item {
+                            id: sourceHeading
+                            readonly property int gap: 12
+                            readonly property bool stacked: phoneAction.visible
+                                && providerName.width + gap + confidence.width > width
+                            width: sourceText.width
+                            height: Math.max(providerName.y + providerName.height, confidence.y + confidence.height)
                             Text {
+                                id: providerName
+                                width: phoneAction.visible ? Math.min(implicitWidth, sourceHeading.width) : implicitWidth
+                                y: sourceHeading.stacked ? 0 : Math.max(0, (confidence.height - height) / 2)
                                 text: (row.modelData && row.modelData.uploader) ? row.modelData.uploader : "Nyaa"
                                 color: theme.ink; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
-                                anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight
                             }
                             Text {
+                                id: confidence
+                                width: phoneAction.visible ? Math.min(implicitWidth, sourceHeading.width) : implicitWidth
+                                x: sourceHeading.stacked ? 0 : providerName.width + sourceHeading.gap
+                                y: sourceHeading.stacked ? providerName.height + 4 : Math.max(0, (providerName.height - height) / 2)
                                 text: sheet.confidenceLabel(row.modelData || null)
                                 color: sheet.confidenceColor(row.modelData || null)
                                 font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold; font.letterSpacing: 0.5
-                                anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight
                             }
                         }
                         Text {
@@ -1289,7 +1303,7 @@ Item {
                     z: 2
                     anchors.right: parent.right; anchors.rightMargin: 14 + sheet.downloadSize + 10
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 40; height: 40; radius: 20
+                    width: 44; height: width; radius: width / 2
                     color: row.deleteArmed ? Qt.rgba(0.94, 0.77, 0.29, 0.18) : "transparent"
                     border.width: 1; border.color: row.deleteArmed ? theme.gold : theme.edge
                     MediaControlIcon {

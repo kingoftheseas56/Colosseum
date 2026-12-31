@@ -40,6 +40,8 @@ Item {
     }
 
     readonly property bool tvMode: root.Window.window?.televisionMode === true
+    readonly property bool touchTargets: (Qt.platform.os === "android" || root.Window.window?.androidHost === true)
+        && !root.tvMode
     KeyboardSpatialNavigator {
         id: configurationNav
         root: root.tvMode ? parent : null
@@ -339,13 +341,13 @@ Item {
                         Item {
                             id: masterSwitch
                             objectName: "tankoyomiMasterSwitch"
-                            width: 44; height: 24
+                            width: 44; height: root.touchTargets ? 44 : 24
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: "Enable Folio"
-                            Rectangle { anchors.fill: parent; radius: 12
+                            Rectangle { width: 44; height: 24; anchors.centerIn: parent; radius: 12
                                 color: root.tankoyomiEnabled ? theme.gold : Qt.rgba(1,1,1,0.14)
                                 border.width: 1; border.color: root.tankoyomiEnabled ? theme.gold : theme.edge }
-                            Rectangle { width: 18; height: 18; radius: 9; y: 3
+                            Rectangle { width: 18; height: 18; radius: 9; anchors.verticalCenter: parent.verticalCenter
                                 x: root.tankoyomiEnabled ? 23 : 3
                                 color: root.tankoyomiEnabled ? "#1a1306" : theme.inkDim
                                 Behavior on x { NumberAnimation { duration: 140 } } }
@@ -366,7 +368,7 @@ Item {
                 objectName: "tankoyomiConfigurationTabs"
                 width: parent.width
                 topPadding: 32
-                height: 78
+                height: root.touchTargets ? 80 : 78
                 spacing: 28
                 activeFocusOnTab: true
                 property int currentIndex: root.activeTab === "about" ? 1 : 0
@@ -388,8 +390,8 @@ Item {
                         id: tab
                         required property var modelData
                         required property int index
-                        implicitWidth: tabText.implicitWidth
-                        implicitHeight: 42
+                        implicitWidth: Math.max(root.touchTargets ? 44 : 0, tabText.implicitWidth)
+                        implicitHeight: root.touchTargets ? 44 : 42
                         Text { id: tabText; text: tab.modelData.label; color: root.activeTab === tab.modelData.key ? theme.ink : theme.inkDimmer
                                font.family: theme.ui; font.pixelSize: 14; font.weight: root.activeTab === tab.modelData.key ? Font.DemiBold : Font.Normal }
                         Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -494,7 +496,7 @@ Item {
                         Item {
                             id: defaultSelector
                             objectName: "tankoyomiDefaultLanguageSelector"
-                            width: parent.width; height: 42
+                            width: parent.width; height: root.touchTargets ? 44 : 42
                             Rectangle { anchors.fill: parent; radius: 11; color: Qt.rgba(1,1,1,0.055); border.width: 1
                                         border.color: defaultSelector.activeFocus ? theme.gold : theme.edge }
                             Text { anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
@@ -517,7 +519,7 @@ Item {
                                 delegate: Item {
                                     id: defaultRow
                                     required property var modelData
-                                    width: defaultMenu.width; height: 34
+                                    width: defaultMenu.width; height: root.touchTargets ? 44 : 34
                                     property string code: root._languageCode(modelData)
                                     Text { anchors.fill: parent; anchors.leftMargin: 10; verticalAlignment: Text.AlignVCenter
                                            text: defaultRow.modelData.label || defaultRow.code; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12 }
@@ -585,7 +587,7 @@ Item {
                             Rectangle {
                                 id: resetButton
                                 objectName: "tankoyomiResetOrder"
-                                width: 112; height: 34; radius: 10; color: Qt.rgba(1,1,1,0.05); border.width: 1; border.color: theme.edge
+                                width: 112; height: root.touchTargets ? 44 : 34; radius: 10; color: Qt.rgba(1,1,1,0.05); border.width: 1; border.color: theme.edge
                                 Text { anchors.centerIn: parent; text: "Reset order"; color: resetInput.interactionActive ? theme.ink : theme.inkDim; font.family: theme.ui; font.pixelSize: 12 }
                                 MouseArea { anchors.fill: parent; onClicked: root.resetProviderOrder(root.selectedLanguage) }
                                 KeyboardAction { id: resetInput; anchors.fill: parent; pointerEnabled: false; focusEnabled: true; accessibleName: "Reset provider order"
@@ -608,13 +610,16 @@ Item {
                                     property bool compact: detailPanel.width < 600
                                     property bool canMoveUp: index > 0
                                     property bool canMoveDown: index < root.providerRows.length - 1
+                                    // On a phone a narrow row has no room beside the name for three 44-wide controls.
+                                    property bool stacked: root.touchTargets && compact
                                     objectName: "tankoyomiProvider_" + providerId
                                     width: providerLadder.width
-                                    height: 86
+                                    height: stacked ? 134 : 86
                                     opacity: providerEnabled ? 1 : 0.48
                                     Rectangle { anchors.fill: parent; radius: 14; color: Qt.rgba(1,1,1,0.035); border.width: 1; border.color: Qt.rgba(1,1,1,0.09) }
                                     Row {
                                         anchors.fill: parent; anchors.margins: providerRow.compact ? 8 : 12
+                                        anchors.bottomMargin: anchors.margins + (providerRow.stacked ? 48 : 0)
                                         spacing: providerRow.compact ? 8 : 12
                                          Item { width: providerRow.compact ? 24 : 38; height: width; anchors.verticalCenter: parent.verticalCenter
                                              Rectangle { anchors.fill: parent; radius: width / 2; color: providerRow.index === 0 ? theme.gold : "#151821"; border.width: 1; border.color: Qt.rgba(0.94,0.77,0.29,0.65) }
@@ -623,7 +628,7 @@ Item {
                                                color: theme.gold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.family: theme.display; font.pixelSize: 24
                                                Rectangle { anchors.fill: parent; radius: 11; color: Qt.rgba(1,1,1,0.055); border.width: 1; border.color: theme.edge; z: -1 } }
                                         Column { id: providerInfo; objectName: "tankoyomiProviderInfo_" + providerRow.providerId
-                                            width: Math.max(0, parent.width - (providerRow.compact ? 24 : 38) - (providerRow.compact ? 32 : 42) - (providerRow.compact ? 92 : 120) - 3 * parent.spacing); anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                                            width: Math.max(0, parent.width - (providerRow.compact ? 24 : 38) - (providerRow.compact ? 32 : 42) - (providerRow.stacked ? 0 : providerControls.width + parent.spacing) - 2 * parent.spacing); anchors.verticalCenter: parent.verticalCenter; spacing: 5
                                             Row { width: parent.width; spacing: 8
                                                 TextMetrics { id: providerNameMetrics
                                                               text: providerRow.modelData.name || providerRow.providerId
@@ -641,24 +646,28 @@ Item {
                                              Text { width: parent.width; elide: Text.ElideRight
                                                     text: "Rank " + (providerRow.index + 1) + " · " + providerRow.providerId; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 11 }
                                         }
-                                        Row { width: providerRow.compact ? 92 : 120; anchors.verticalCenter: parent.verticalCenter; spacing: providerRow.compact ? 2 : 5
-                                             Item { id: providerToggle; objectName: "tankoyomiProviderToggle_" + providerRow.providerId; width: providerRow.compact ? 34 : 40; height: 22
-                                                 Rectangle { anchors.fill: parent; radius: 11; color: providerRow.providerEnabled ? theme.gold : Qt.rgba(1,1,1,0.14); border.width: 1; border.color: providerRow.providerEnabled ? theme.gold : theme.edge }
-                                                 Rectangle { width: 16; height: 16; radius: 8; anchors.verticalCenter: parent.verticalCenter; x: providerRow.providerEnabled ? parent.width - width - 3 : 3; color: providerRow.providerEnabled ? "#1a1306" : theme.inkDim }
-                                                 MouseArea { anchors.fill: parent; onClicked: root.toggleProvider(root.selectedLanguage, providerRow.providerId, !providerRow.providerEnabled) }
-                                                 KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: true; accessibleName: (providerRow.providerEnabled ? "Disable " : "Enable ") + (providerRow.modelData.name || providerRow.providerId)
-                                                     onTriggered: root.toggleProvider(root.selectedLanguage, providerRow.providerId, !providerRow.providerEnabled) } }
-                                             Item { id: upControl; width: providerRow.compact ? 24 : 28; height: 28
-                                                 Text { anchors.centerIn: parent; text: "↑"; color: providerRow.canMoveUp ? theme.inkDim : theme.inkDimmer; font.pixelSize: 16 }
-                                                 MouseArea { anchors.fill: parent; enabled: providerRow.canMoveUp; onClicked: root.moveProviderUp(root.selectedLanguage, providerRow.providerId) }
-                                                 KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: providerRow.canMoveUp; enabled: providerRow.canMoveUp; accessibleName: "Move " + (providerRow.modelData.name || providerRow.providerId) + " up"
-                                                     onTriggered: root.moveProviderUp(root.selectedLanguage, providerRow.providerId) } }
-                                             Item { id: downControl; width: providerRow.compact ? 24 : 28; height: 28
-                                                 Text { anchors.centerIn: parent; text: "↓"; color: providerRow.canMoveDown ? theme.inkDim : theme.inkDimmer; font.pixelSize: 16 }
-                                                 MouseArea { anchors.fill: parent; enabled: providerRow.canMoveDown; onClicked: root.moveProviderDown(root.selectedLanguage, providerRow.providerId) }
-                                                 KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: providerRow.canMoveDown; enabled: providerRow.canMoveDown; accessibleName: "Move " + (providerRow.modelData.name || providerRow.providerId) + " down"
-                                                     onTriggered: root.moveProviderDown(root.selectedLanguage, providerRow.providerId) } }
-                                        }
+                                    }
+                                    Row { id: providerControls
+                                          anchors.right: parent.right; anchors.rightMargin: providerRow.compact ? 8 : 12
+                                          y: providerRow.stacked ? parent.height - height - 8 : (parent.height - height) / 2
+                                          width: root.touchTargets ? 132 + 2 * spacing : providerRow.compact ? 92 : 120
+                                          spacing: providerRow.compact ? 2 : 5
+                                         Item { id: providerToggle; objectName: "tankoyomiProviderToggle_" + providerRow.providerId; width: root.touchTargets ? 44 : providerRow.compact ? 34 : 40; height: root.touchTargets ? 44 : 22
+                                             Rectangle { width: providerRow.compact ? 34 : 40; height: 22; anchors.centerIn: parent; radius: 11; color: providerRow.providerEnabled ? theme.gold : Qt.rgba(1,1,1,0.14); border.width: 1; border.color: providerRow.providerEnabled ? theme.gold : theme.edge
+                                                 Rectangle { width: 16; height: 16; radius: 8; anchors.verticalCenter: parent.verticalCenter; x: providerRow.providerEnabled ? parent.width - width - 3 : 3; color: providerRow.providerEnabled ? "#1a1306" : theme.inkDim } }
+                                             MouseArea { anchors.fill: parent; onClicked: root.toggleProvider(root.selectedLanguage, providerRow.providerId, !providerRow.providerEnabled) }
+                                             KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: true; accessibleName: (providerRow.providerEnabled ? "Disable " : "Enable ") + (providerRow.modelData.name || providerRow.providerId)
+                                                 onTriggered: root.toggleProvider(root.selectedLanguage, providerRow.providerId, !providerRow.providerEnabled) } }
+                                         Item { id: upControl; width: root.touchTargets ? 44 : providerRow.compact ? 24 : 28; height: root.touchTargets ? 44 : 28
+                                             Text { anchors.centerIn: parent; text: "↑"; color: providerRow.canMoveUp ? theme.inkDim : theme.inkDimmer; font.pixelSize: 16 }
+                                             MouseArea { anchors.fill: parent; enabled: providerRow.canMoveUp; onClicked: root.moveProviderUp(root.selectedLanguage, providerRow.providerId) }
+                                             KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: providerRow.canMoveUp; enabled: providerRow.canMoveUp; accessibleName: "Move " + (providerRow.modelData.name || providerRow.providerId) + " up"
+                                                 onTriggered: root.moveProviderUp(root.selectedLanguage, providerRow.providerId) } }
+                                         Item { id: downControl; width: root.touchTargets ? 44 : providerRow.compact ? 24 : 28; height: root.touchTargets ? 44 : 28
+                                             Text { anchors.centerIn: parent; text: "↓"; color: providerRow.canMoveDown ? theme.inkDim : theme.inkDimmer; font.pixelSize: 16 }
+                                             MouseArea { anchors.fill: parent; enabled: providerRow.canMoveDown; onClicked: root.moveProviderDown(root.selectedLanguage, providerRow.providerId) }
+                                             KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: providerRow.canMoveDown; enabled: providerRow.canMoveDown; accessibleName: "Move " + (providerRow.modelData.name || providerRow.providerId) + " down"
+                                                 onTriggered: root.moveProviderDown(root.selectedLanguage, providerRow.providerId) } }
                                     }
                                 }
                             }
@@ -699,7 +708,11 @@ Item {
         anchors.top: parent.top; anchors.right: parent.right; anchors.topMargin: 24; anchors.rightMargin: theme.margin
         spacing: 22
         Text { text: "⌕"; color: searchInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
-               KeyboardAction { id: searchInput; anchors.fill: parent; accessibleName: "Search"; focusRadius: 5; onTriggered: root.searchClicked() } }
+               KeyboardAction { id: searchInput; anchors.fill: parent
+                   anchors.leftMargin: root.touchTargets ? Math.min(0, (parent.width - 44) / 2) : 0
+                   anchors.rightMargin: anchors.leftMargin
+                   anchors.topMargin: root.touchTargets ? Math.min(0, (parent.height - 44) / 2) : 0
+                   anchors.bottomMargin: anchors.topMargin; accessibleName: "Search"; focusRadius: 5; onTriggered: root.searchClicked() } }
         Text { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; text: "—"; color: minInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
                KeyboardAction { id: minInput; anchors.fill: parent; accessibleName: "Minimize"; focusRadius: 5; onTriggered: root.minimizeRequested() } }
         Text { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; text: "⛶"; color: fullInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17

@@ -220,7 +220,13 @@ Item {
         repeat: false
         onTriggered: hud._autoHide()
     }
-    onChromeVisibleChanged: { if (chromeVisible) autoHideTimer.restart(); else autoHideTimer.stop() }
+    onChromeVisibleChanged: {
+        if (chromeVisible) autoHideTimer.restart()
+        else {
+            if (scrubInput.pressed) scrubInput.finishScrub()
+            autoHideTimer.stop()
+        }
+    }
     Component.onCompleted: if (chromeVisible) autoHideTimer.restart()
 
     // ================= crossing intents (boundary-gated) =================
@@ -585,7 +591,7 @@ Item {
         Rectangle {
             id: titleToast
             objectName: "readerTitleToast"
-            visible: hud.seriesTitle.length > 0
+            visible: hud.seriesTitle.length > 0 && !bubble.touchPreview
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: progressRail.top
             anchors.bottomMargin: 26
@@ -707,7 +713,8 @@ Item {
 
                     // the knob/bubble DISPLAY position follows the POINTER while hovering OR
                     // dragging; otherwise it shows the real read position.
-                    readonly property bool pointerActive: hud._scrubbing || scrubHover.hovered
+                    // Android can leave a synthesized hover behind after a finger lifts.
+                    readonly property bool pointerActive: hud._scrubbing || (scrubHover.hovered && !scrubInput.touchPress)
                     readonly property real knobRatio: pointerActive ? hud._scrubRatio : hud.fillRatio()
 
                     // fill to the current position
@@ -751,14 +758,16 @@ Item {
                     // page bubble above the knob (on hover / drag)
                     Rectangle {
                         id: bubble
+                        readonly property bool touchPreview: hud._scrubbing && scrubInput.touchPress
                         visible: scrubTrack.pointerActive
-                        height: 22
-                        width: bubbleText.implicitWidth + 20
-                        radius: 6
+                        height: touchPreview ? Math.max(40, bubbleText.implicitHeight + 12) : 22
+                        width: bubbleText.implicitWidth + (touchPreview ? 28 : 20)
+                        radius: touchPreview ? 10 : 6
                         color: hud.cGlassDeep
                         border.width: 1
                         border.color: theme.edge
-                        y: -36
+                        // Leave room above the full contact band, including its upper hit margin.
+                        y: touchPreview ? -height - 52 : -36
                         x: Math.max(0, Math.min(scrubTrack.width - width,
                                     scrubTrack.width * scrubTrack.knobRatio - width / 2))
                         Text {
@@ -772,7 +781,7 @@ Item {
                                   : hud.pageForRatio(scrubTrack.knobRatio)
                             color: theme.gold
                             font.family: theme.hud
-                            font.pixelSize: 12
+                            font.pixelSize: bubble.touchPreview ? 20 : 12
                             font.bold: true
                         }
                     }
@@ -780,6 +789,7 @@ Item {
 
                 HoverHandler { id: scrubHover }
                 ComicReaderKeyboardArea {
+                    id: scrubInput
                     anchors.fill: parent
                     anchors.topMargin: -10
                     anchors.bottomMargin: -10
@@ -795,16 +805,48 @@ Item {
                     function _ratioAt(mx) {
                         return scrubTrack.width > 0 ? hud._clamp01(mx / scrubTrack.width) : 0
                     }
-                    // PAUSE auto-hide for the whole drag, then reset on release — else scrubbing a
-                    // long book for >2.5s fires _autoHide -> chromeVisible=false -> this MouseArea
-                    // (inside the opacity-gated chromeLayer) vanishes under the cursor mid-drag.
-                    onPressed: function (m) { autoHideTimer.stop(); hud._scrubbing = true; hud._scrubRatio = _ratioAt(m.x); hud._emitScrub(hud._scrubRatio) }
-                    // a plain hover move only moves the bubble; only a real drag EMITS navigation.
+                    // Mouse seeks immediately. Synthesized touch waits for a tap or a horizontal drag.
+                    property bool touchPress: false
+                    property bool pendingTap: false
+                    property point origin
+                    function finishScrub() {
+                        pendingTap = false
+                        if (!hud._scrubbing) return
+                        hud._scrubbing = false
+                        hud.notifyActivity()
+                    }
+                    onPressed: function (m) {
+                        autoHideTimer.stop()
+                        origin = Qt.point(m.x, m.y)
+                        touchPress = m.source !== Qt.MouseEventNotSynthesized
+                        pendingTap = touchPress
+                        hud._scrubRatio = _ratioAt(m.x)
+                        hud._scrubbing = true
+                        if (!pendingTap) hud._emitScrub(hud._scrubRatio)
+                    }
                     onPositionChanged: function (m) {
+                        if (!pressed && m.source === Qt.MouseEventNotSynthesized)
+                            touchPress = false
+                        if (pendingTap) {
+                            const dx = Math.abs(m.x - origin.x)
+                            const dy = Math.abs(m.y - origin.y)
+                            if (Math.max(dx, dy) <= Qt.styleHints.startDragDistance) return
+                            if (dy >= dx) {
+                                finishScrub()
+                                return
+                            }
+                            pendingTap = false
+                        }
                         hud._scrubRatio = _ratioAt(m.x)
                         if (hud._scrubbing) hud._emitScrub(hud._scrubRatio)
                     }
-                    onReleased: { hud._scrubbing = false; hud.notifyActivity() }
+                    onReleased: function (m) {
+                        if (pendingTap && contains(Qt.point(m.x, m.y)))
+                            hud._emitScrub(hud._scrubRatio)
+                        finishScrub()
+                    }
+                    onCanceled: finishScrub()
+                    onVisibleChanged: if (!visible && pressed) finishScrub()
                 }
             }
         }

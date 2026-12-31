@@ -23,6 +23,7 @@ Item {
     property string audioTitle: ""
     property bool readAlongAvailable: false
     readonly property bool desktopReader: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+    property bool touchInput: !desktopReader
     readonly property bool cinema: readAlongAvailable && (desktopReader || Qt.platform.os === "android")
     property var narrationPage: ({})
     readonly property var stock: L.narrationStock(narrationPage.paper)
@@ -260,9 +261,12 @@ Item {
         anchors.bottom: audioHud.top
         anchors.bottomMargin: 10
         width: returnRow.implicitWidth + 30
-        height: 34
+        height: chrome.touchInput ? 44 : 34
         Rectangle {
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 34
             radius: 17
             color: Theme.bar
             border.color: Theme.gold
@@ -283,14 +287,15 @@ Item {
                     font.family: Theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
                 }
             }
-            ReaderKeyboardArea {
-                id: returnMa
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                keyboardLabel: "Return to narration"
-                onClicked: chrome.returnToNarrationRequested()
-            }
+        }
+        ReaderKeyboardArea {
+            id: returnMa
+            objectName: "readAlongReturnToNarration"
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            keyboardLabel: "Return to narration"
+            onClicked: chrome.returnToNarrationRequested()
         }
     }
 

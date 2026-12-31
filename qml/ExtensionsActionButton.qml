@@ -8,8 +8,10 @@ Button {
     signal keyboardFocusReceived()
     signal tabNavigationRequested(int direction)
     Theme { id: theme }
+    readonly property bool touchTargets: (Qt.platform.os === "android" || control.Window.window?.androidHost === true)
+        && control.Window.window?.televisionMode !== true
     implicitWidth: label.implicitWidth + 28
-    implicitHeight: 40
+    implicitHeight: control.touchTargets ? 44 : 40
     padding: 12
     opacity: enabled ? 1 : 0.45
     contentItem: Text {

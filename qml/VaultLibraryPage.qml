@@ -11,6 +11,7 @@ FocusScope {
     objectName: "vaultPage"
     property Item backdrop: null
     property real desktopDockInset: 0
+    readonly property real phoneDockInset: bar.touchLayout ? desktopDockInset : 0
     property bool reducedMotion: false
     property var adapter: ownedAdapter
     property var sidebarSettings: ownedSidebarSettings
@@ -662,10 +663,14 @@ FocusScope {
         active: !root.scanScreenActive && (root.visible || root.currentView === "home")
         x: sidebar.x + (root.narrowPortrait ? sidebar.collapsedWidth + 12
             : sidebar.width + theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
-        y: theme.vaultSidebarTop
+        y: bar.touchLayout && bar.stackedSearch ? Math.max(theme.vaultSidebarTop, bar.y + bar.height)
+                                                : theme.vaultSidebarTop
         width: root.narrowPortrait ? Math.max(0, root.width - x - 18)
             : Math.max(240, root.width - x - theme.vaultContentRight)
-        height: Math.max(0, root.height - y)
+        // Shelves and the Match/Hidden list already include scroll clearance for the dock.
+        readonly property bool hasDockClearance: sourceComponent === homeComponent
+            || sourceComponent === serverComponent || sourceComponent === listComponent
+        height: Math.max(0, root.height - y - (hasDockClearance ? 0 : root.phoneDockInset))
         visible: !folderPicker.active && !desktopChoosing && root.androidAddStep !== "chooser"
         sourceComponent: {
             if (root.searchViewActive) return searchComponent
@@ -753,6 +758,7 @@ FocusScope {
     }
     VaultStorageSheet {
         id: sources; anchors.fill: parent; z: 20; adapter: root.adapter
+        bottomInset: root.phoneDockInset
         onAddFolderRequested: { sources.close(); root.addFolderRequested() }
         onAllowAccessRequested: { sources.close(); root.requestAndroidAccess() }
         onConnectServerRequested: root.connectServerRequested()

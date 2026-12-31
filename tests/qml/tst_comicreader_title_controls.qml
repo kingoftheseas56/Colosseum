@@ -36,6 +36,7 @@ TestCase {
         property string order: "ltr"
         readonly property string mode: layout === "paired_pages" ? "double_page" : layout
         readonly property bool rtl: order === "rtl"
+        function pageAtFraction(f) { return Math.round(f * (max - 1)) + 1 }
         property real stripFraction: 0
         property int zoomPercent: 100
         property bool hasNext: true
@@ -131,6 +132,179 @@ TestCase {
         hud.advancePageRequested.disconnect(connAdv)
         hud.retreatPageRequested.disconnect(connRet)
         hud.toggleOrder.disconnect(connOrder)
+    }
+
+    function test_scrub_touch_data() {
+        return [
+            { tag: "tap", gesture: "tap" },
+            { tag: "vertical then sideways", gesture: "vertical" },
+            { tag: "horizontal", gesture: "drag" },
+            { tag: "cancel then release", gesture: "cancel" },
+            { tag: "hide during preview", gesture: "hide" },
+            { tag: "strip tap", gesture: "strip" }
+        ]
+    }
+
+    function test_scrub_touch(data) {
+        const strip = data.gesture === "strip"
+        if (strip) reader.layout = "long_strip"
+        const rail = byName(hud, "hudScrub")
+        const x = Math.round(rail.width * 0.65)
+        const y = Math.round(rail.height / 2)
+        const pages = [], fractions = []
+        hud.seekRequested.connect(p => pages.push(p))
+        hud.scrubFractionRequested.connect(f => fractions.push(f))
+        const seq = touchEvent(rail)
+        seq.press(0, rail, x, y).commit()
+        let up = false
+        try {
+            tryVerify(() => hud._scrubbing)
+            compare(pages.length + fractions.length, 0, "touch down should preview")
+            verify(byName(hud, "hudBubbleText").visible)
+            let endX = x, endY = y
+            if (data.gesture === "cancel") {
+                const input = rail.children.find(child => child.keyboardRole === Accessible.Slider)
+                verify(input !== undefined)
+                input.canceled()
+                verify(!hud._scrubbing)
+            } else if (data.gesture === "hide") {
+                reader.chromeVisible = false
+                tryVerify(() => !hud._scrubbing)
+            } else if (data.gesture === "vertical") {
+                seq.move(0, rail, x + 30, y - 45).commit()
+                // Let Qt deliver the first direction before sending a reversal.
+                tryVerify(() => !hud._scrubbing, 1000)
+                endX = x - 80
+                seq.move(0, rail, endX, y).commit()
+            } else if (data.gesture === "drag") {
+                endX = x - 80
+                seq.move(0, rail, endX, y).commit()
+                tryVerify(() => pages.length > 0)
+            } else {
+                seq.move(0, rail, x + 1, y).commit()
+                compare(pages.length + fractions.length, 0)
+            }
+            const beforeRelease = pages.length
+            seq.release(0, rail, endX, endY).commit()
+            up = true
+            tryVerify(() => !hud._scrubbing)
+            compare(pages.length, data.gesture === "drag" ? beforeRelease : data.gesture === "tap" ? 1 : 0)
+            compare(fractions.length, strip ? 1 : 0)
+            if (strip) fuzzyCompare(fractions[0], 0.65, 0.01)
+            if (data.gesture === "tap") compare(pages[0], hud.pageForRatio(x / rail.width))
+        } finally {
+            if (!up) seq.release(0, rail, x, y).commit()
+        }
+    }
+
+    function test_scrub_phone_preview_clearance() {
+        hud.width = 360
+        reader.max = 1200
+        const rail = byName(hud, "hudScrub")
+        const label = byName(hud, "hudBubbleText")
+        const bubble = label.parent
+        const title = byName(hud, "readerTitleToast")
+        verify(title.visible)
+        verify(rail.width > 50)
+        const seq = touchEvent(rail)
+        seq.press(0, rail, 2, 2).commit()
+        try {
+            tryVerify(() => hud._scrubbing)
+            verify(!title.visible, "the page preview has the title's space to itself")
+            verify(label.font.pixelSize >= 20, "touch type size")
+            verify(bubble.height >= label.implicitHeight + 8)
+            verify(bubble.mapToItem(rail, 0, bubble.height).y <= -32, "clear of the fingertip")
+            verify(bubble.mapToItem(hud, 0, 0).x >= 0)
+            seq.move(0, rail, rail.width - 1, 2).commit()
+            tryVerify(() => Number(label.text) >= 1000)
+            verify(label.font.pixelSize >= 20, "keep the large preview during drag")
+            verify(bubble.mapToItem(hud, bubble.width, 0).x <= hud.width)
+        } finally {
+            seq.release(0, rail, rail.width - 1, 2).commit()
+        }
+        tryVerify(() => title.visible && !bubble.visible, 1000, "lifting restores the title without a hover badge")
+        const cancel = touchEvent(rail)
+        const middle = Math.floor(rail.width / 2)
+        cancel.press(0, rail, middle, 7).commit()
+        try {
+            tryVerify(() => bubble.visible && !title.visible)
+            cancel.move(0, rail, middle, -70).commit()
+            tryVerify(() => title.visible && !bubble.visible, 1000, "sliding off clears the touch preview")
+        } finally {
+            cancel.release(0, rail, middle, -70).commit()
+        }
+        mouseMove(rail, 20, 7)
+        tryVerify(() => bubble.visible && title.visible, 1000, "a real mouse can hover after touch")
+        mousePress(rail, 30, 7)
+        try {
+            compare(label.font.pixelSize, 12)
+            compare(bubble.height, 22)
+            compare(bubble.y, -36)
+        } finally { mouseRelease(rail, 30, 7) }
+    }
+
+    function test_scrub_threshold_and_hybrid_input() {
+        const rail = byName(hud, "hudScrub")
+        const threshold = Qt.styleHints.startDragDistance
+        const pages = []
+        hud.seekRequested.connect(p => pages.push(p))
+        const seq = touchEvent(rail)
+        seq.press(0, rail, 30, 7).commit()
+        try {
+            seq.move(0, rail, 30 + threshold, 7).commit()
+            wait(40)
+            compare(pages.length, 0, "exactly at the drag threshold")
+            seq.move(0, rail, 35 + threshold, 7).commit()
+            tryVerify(() => pages.length > 0)
+        } finally {
+            seq.release(0, rail, 35 + threshold, 7).commit()
+        }
+        pages.length = 0
+        seq.press(0, rail, 2, 7).commit()
+        seq.release(0, rail, -2, 7).commit()
+        compare(pages.length, 0, "release just outside the rail")
+        seq.press(0, rail, 30, 7).commit()
+        seq.release(0, rail, 30, 7).commit()
+        compare(pages.length, 1)
+        mousePress(rail, 60, 7)
+        try { compare(pages.length, 2) }
+        finally { mouseRelease(rail, 60, 7) }
+        compare(pages.length, 2)
+    }
+
+    function test_scrub_mouse_seeks_on_press() {
+        const rail = byName(hud, "hudScrub")
+        const pages = []
+        hud.seekRequested.connect(p => pages.push(p))
+        mousePress(rail, 30, 7)
+        try { compare(pages.length, 1) }
+        finally { mouseRelease(rail, 30, 7) }
+        compare(pages.length, 1)
+        verify(!hud._scrubbing)
+    }
+
+    function test_strip_drag_clamps_and_stops_when_hidden() {
+        reader.layout = "long_strip"
+        const rail = byName(hud, "hudScrub")
+        const fractions = []
+        hud.scrubFractionRequested.connect(f => fractions.push(f))
+        const seq = touchEvent(rail)
+        seq.press(0, rail, rail.width / 2, 7).commit()
+        try {
+            seq.move(0, rail, -10, 7).commit()
+            tryVerify(() => fractions.length > 0)
+            compare(fractions[fractions.length - 1], 0)
+            seq.move(0, rail, rail.width + 10, 7).commit()
+            tryVerify(() => fractions[fractions.length - 1] === 1)
+            reader.chromeVisible = false
+            verify(!hud._scrubbing)
+            const stoppedAt = fractions.length
+            seq.move(0, rail, 80, 7).commit()
+            wait(30)
+            compare(fractions.length, stoppedAt)
+        } finally {
+            seq.release(0, rail, 80, 7).commit()
+        }
     }
 
     function test_back_center_is_one_click() {

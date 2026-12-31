@@ -17,6 +17,12 @@ Item {
         property var removed: []
         property string refusal: ""
         property var promoted: []
+        property var paused: []
+        property var resumed: []
+        property var cancelled: []
+        function pause(w,id) { paused = paused.concat([id]) }
+        function resume(w,id) { resumed = resumed.concat([id]) }
+        function cancel(w,id) { cancelled = cancelled.concat([id]); return true }
         property var rows: []
         property int queueRevision: 0
         property var available: []
@@ -145,6 +151,81 @@ Item {
             tryCompare(surface, "mode", "wall")
             mouseClick(list, list.width / 2, list.height / 2)
             tryCompare(surface, "mode", "home")
+        }
+        function test_phone_touch_targets_data() {
+            return [{ tag: "320", width: 320 }, { tag: "360", width: 360 }]
+        }
+        function test_phone_touch_targets(data) {
+            api.paused = []
+            api.resumed = []
+            api.cancelled = []
+            page.anchors.fill = null
+            page.width = data.width
+            page.height = host.height
+            compare(surface.width, data.width)
+            waitForRendering(surface)
+
+            function target(name) {
+                const item = findChild(surface, name)
+                verify(item && item.visible, name)
+                verify(item.width >= 44 && item.height >= 44, name)
+                const origin = item.mapToItem(surface, 0, 0)
+                verify(origin.x >= 0 && origin.x + item.width <= surface.width,
+                       name + " at " + origin.x + " with width " + item.width)
+                return item
+            }
+            function tap(item, x) {
+                const y = item.height / 2
+                touchEvent(surface).press(0, item, x, y).commit().release(0, item, x, y).commit()
+            }
+
+            const transfers = target("downloadsTransfers")
+            const downloaded = target("downloadsWall")
+            tap(downloaded, downloaded.width / 2)
+            tryCompare(surface, "mode", "wall")
+            waitForRendering(surface)
+            for (const world of ["All", "Tankoban", "Biblio", "Theatre", "Vinyl"])
+                target("downloadFilter_" + world)
+            const vinyl = target("downloadFilter_Vinyl")
+            tap(vinyl, vinyl.width / 2)
+            tryCompare(surface, "filter", "vinyl")
+            tap(transfers, transfers.width / 2)
+            tryCompare(surface, "mode", "home")
+
+            const id = "tt1234:1:1"
+            page.jobs = api.activeJobs().map(r => Object.assign({}, r, {
+                state: "downloading", canPause: true, received: 1, total: 10
+            }))
+            surface.navigate("transfer", surface.running[0])
+            waitForRendering(surface)
+            const bannerPause = target("bannerPauseResume")
+            const bannerCancel = target("bannerCancel")
+            const bannerCancelX = bannerCancel.mapToItem(bannerPause, 0, 0).x
+            verify(bannerCancelX - bannerPause.width >= 10)
+            const rowBody = findChild(surface, "transferItem_" + id)
+            const pauseResume = target("pauseResume_" + id)
+            const cancel = target("dismiss_" + id)
+            const rowActionY = pauseResume.mapToItem(rowBody, 0, 0).y
+            verify(rowActionY >= rowBody.height)
+            const cancelX = cancel.mapToItem(pauseResume, 0, 0).x
+            verify(cancelX - pauseResume.width >= 10)
+
+            tap(pauseResume, pauseResume.width - 3)
+            tryCompare(api, "paused", [id])
+            verify(!page.confirmationOpen)
+            page.jobs = page.jobs.map(r => Object.assign({}, r, {
+                state: "paused", canPause: false, canResume: true
+            }))
+            tryCompare(pauseResume, "accessibleName", "Resume")
+            tap(pauseResume, pauseResume.width / 2)
+            tryCompare(api, "resumed", [id])
+            verify(!page.confirmationOpen)
+
+            tap(cancel, 3)
+            tryCompare(page, "confirmationOpen", true)
+            compare(api.cancelled, [])
+            page.runConfirmedAction()
+            compare(api.cancelled, [id])
         }
         function test_mixed_and_removal() {
             compare(surface.library.length,1)

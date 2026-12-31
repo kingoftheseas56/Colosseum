@@ -15,7 +15,12 @@ TestCase {
 
     Component {
         id: windowFactory
-        Window { width: 900; height: 150; visible: true }
+        Window {
+            width: 900
+            height: 250
+            visible: true
+            property bool narrowPortrait: false
+        }
     }
 
     Component {
@@ -28,6 +33,8 @@ TestCase {
         QtObject {
             property real duration: 100
             property real position: 10
+            property real volume: 80
+            property bool mute: false
             property bool paused: false
             property string sourceState: "playing"
             property string sourceKind: "local"
@@ -47,6 +54,7 @@ TestCase {
             property bool autoNotes: false
             property var playingCredits: []
             property var seeks: []
+            property var trackMoves: []
 
             function seek(seconds) {
                 seeks = seeks.concat([seconds]);
@@ -57,7 +65,7 @@ TestCase {
                 return Math.floor(value / 60) + ":" + ("0" + value % 60).slice(-2);
             }
             function artwork(source) { return ""; }
-            function next(direction) {}
+            function next(direction) { trackMoves = trackMoves.concat([direction]); }
             function toggleLyrics() {}
             function toggleVideo() {}
             function toggleNotes() {}
@@ -94,6 +102,100 @@ TestCase {
 
     function pointer() { return findChild(bar, "vinylBarSeekPointer"); }
     function seekSurface() { return findChild(bar, "vinylBarSeek"); }
+
+    function setPortraitWidth(width) {
+        host.width = width;
+        host.narrowPortrait = true;
+        // The runtime gives the portrait mini player a 12-unit margin on each side.
+        bar.x = 12;
+        bar.width = width - 24;
+        pageData.playingTrack = { id: "track-a", title: "A long track name for the portrait mini player" };
+        pageData.hasVideo = true;
+        pageData.canPrevious = true;
+        wait(0);
+    }
+
+    function test_portraitMiniPlayer_data() {
+        return [{ tag: "320", width: 320 }, { tag: "360", width: 360 }];
+    }
+
+    function test_portraitMiniPlayer(data) {
+        setPortraitWidth(data.width);
+        const seek = pointer();
+        const transport = findChild(bar, "vinylBarTransport");
+        const title = findChild(bar, "vinylBarTitle");
+        const previous = findChild(bar, "vinylBarPrev");
+        const play = findChild(bar, "vinylBarPlay");
+        const next = findChild(bar, "vinylBarNext");
+
+        compare(seek.height, 44);
+        verify(seek.width >= 130);
+        compare(findChild(bar, "vinylBarProgressTrack").height, 3);
+        verify(seek.mapToItem(bar, seek.width, 0).x < transport.x);
+        verify(title.visible && title.width >= 56);
+        for (const name of ["OpenSong", "Video", "Queue", "Minimise"]) {
+            const action = findChild(bar, "vinylBar" + name);
+            verify(action.visible);
+            const topLeft = action.mapToItem(bar, 0, 0);
+            verify(topLeft.x >= 0 && topLeft.x + action.width <= bar.width);
+            verify(topLeft.y + action.height <= transport.y);
+        }
+        for (const action of [previous, play, next]) {
+            compare(action.width, 44);
+            compare(action.height, 44);
+            const topLeft = action.mapToItem(bar, 0, 0);
+            verify(topLeft.x >= transport.x && topLeft.x + action.width <= bar.width);
+            verify(topLeft.y + action.height <= bar.height);
+        }
+        verify(previous.x + previous.width <= play.x);
+        verify(play.x + play.width <= next.x);
+
+        for (const action of [previous, play, next]) {
+            touchEvent(bar).press(0, action, 2, 2).commit();
+            touchEvent(bar).release(0, action, 2, 2).commit();
+        }
+        compare(pageData.trackMoves, [-1, 1]);
+        compare(pageData.paused, true);
+        compare(pageData.seeks.length, 0);
+
+        // Start away from the 3-unit rail and drag into transport before lifting.
+        touchEvent(bar).press(0, seek, 10, 2).commit();
+        tryCompare(bar, "scrubbing", true);
+        touchEvent(bar).move(0, play, 20, 20).commit();
+        compare(pageData.seeks.length, 0);
+        touchEvent(bar).release(0, play, 20, 20).commit();
+        compare(pageData.seeks, [100]);
+        compare(pageData.trackMoves, [-1, 1]);
+        compare(pageData.paused, true);
+    }
+
+    function test_portraitSongSeekFitsBetweenRows() {
+        failOnWarning(/Binding loop detected/);
+        setPortraitWidth(320);
+        bar.page = "song";
+        bar.portraitLayout = true;
+        const seek = seekSurface();
+        const transport = findChild(bar, "vinylBarTransport");
+        compare(seek.height, 44);
+        verify(seek.y + seek.height <= transport.y);
+
+        bar.portraitLayout = false;
+        pageData.videoShown = true;
+        compare(bar.width, host.width);
+        compare(seek.height, 44);
+        const tool = findChild(bar, "vinylBarVideo");
+        verify(tool.y + tool.height <= seek.y);
+        verify(seek.y + seek.height <= bar.height);
+    }
+
+    function test_narrowDesktopKeepsSlimGeometry() {
+        bar.width = 360;
+        compare(bar.height, 72);
+        compare(pointer().height, 14);
+        compare(findChild(bar, "vinylBarPrev").width, 26);
+        compare(findChild(bar, "vinylBarPlay").width, 36);
+        compare(findChild(bar, "vinylBarNext").width, 26);
+    }
 
     function test_dragPreviewsUntilReleaseAndClampsToDuration() {
         var mouse = pointer();

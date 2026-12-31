@@ -14,6 +14,9 @@ FocusScope {
     property var previousRows: []
     property bool hideAllowed: true
     property bool dimmed: false
+    readonly property bool touchLayout: (Qt.platform.os === "android" || shelf.Window.window?.androidHost === true)
+        && shelf.Window.window?.televisionMode !== true
+    readonly property real headerGrowth: touchLayout && showSeeAll ? 8 : 0
     signal activated(var row)
     signal hideRequested(var row)
     signal showKind(string kind)
@@ -64,14 +67,18 @@ FocusScope {
     onRowsChanged: syncRows()
     onStableRowsChanged: syncRows()
     Component.onCompleted: syncRows()
-    implicitHeight: rows.length ? (continueShelf ? 232 : theme.vaultPosterWidth * 1.5 + 108) : (preserveEmptyHeading ? Math.max(40, heading.implicitHeight) : 0)
+    implicitHeight: rows.length ? (continueShelf ? 232 : theme.vaultPosterWidth * 1.5 + 108) + headerGrowth
+        : (preserveEmptyHeading ? Math.max(40 + headerGrowth, heading.implicitHeight) : 0)
     height: implicitHeight
     Theme { id: theme }
-    Text { text: shelf.title; color: theme.ink; font.family: theme.display; font.pixelSize: 24 }
-    Text { x: heading.implicitWidth + 12; y: 10; text: String(shelf.rows.length); visible: !shelf.continueShelf; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12 }
+    Text { id: titleText; y: shelf.headerGrowth ? (seeAllFace.height - height) / 2 : 0; text: shelf.title; color: theme.ink; font.family: theme.display; font.pixelSize: 24
+        width: shelf.headerGrowth ? Math.min(implicitWidth, Math.max(0, shelf.width - seeAllFace.width - countText.implicitWidth - 20)) : implicitWidth
+        elide: Text.ElideRight }
+    Text { id: countText; x: titleText.width + 12; y: titleText.y + 10; text: String(shelf.rows.length); visible: !shelf.continueShelf; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12 }
     Text { id: heading; text: shelf.title; visible: false; font.family: theme.display; font.pixelSize: 24 }
     Rectangle {
-        visible: shelf.showSeeAll; anchors.right: parent.right; width: 88; height: 30; radius: 8
+        id: seeAllFace
+        visible: shelf.showSeeAll; anchors.right: parent.right; width: 88; height: shelf.touchLayout ? 44 : 30; radius: 8
         color: seeAll.interactionActive ? theme.vaultSurfaceHi : "transparent"
         Text { anchors.centerIn: parent; text: "See all ›"; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
         KeyboardAction { id: seeAll; anchors.fill: parent; accessibleName: "See all " + shelf.title; onTriggered: shelf.showKind(shelf.kind) }
@@ -79,7 +86,7 @@ FocusScope {
     ListView {
         id: rail
         objectName: "vaultShelfRail_" + shelf.kind
-        y: 40; width: parent.width; height: Math.max(0, parent.height - y)
+        y: 40 + shelf.headerGrowth; width: parent.width; height: Math.max(0, parent.height - y)
         visible: shelf.rows.length > 0
         clip: true; orientation: ListView.Horizontal; spacing: theme.vaultGap
         model: shelf.stableRows ? slots : shelf.rows

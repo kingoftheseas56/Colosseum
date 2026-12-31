@@ -482,6 +482,36 @@ TestCase {
         compare(card.opacity,0.48)
         compare(subtitle.text,"Saved film")
     }
+    function test_shelfHideNeverActsOnAReplacement_data() {
+        return [{tag:"fileId",first:{title:"Fixture",fileId:"f1",kind:"movie"},second:{title:"Fixture",fileId:"f2",kind:"movie"}},
+                {tag:"keyless",first:{title:"Fixture"},second:{title:"Fixture"}},
+                {tag:"untitled",first:{kind:"movie"},second:{kind:"movie"}}]
+    }
+    function test_shelfHideNeverActsOnAReplacement(data) {
+        const card=createTemporaryObject(posterComponent,testCase,{row:data.first})
+        card.row=data.first
+        spy.signalName="hideRequested"; spy.target=card
+        mouseClick(card,30,30,Qt.RightButton)
+        const menu=findChild(card,"vaultPosterMenu")
+        tryCompare(menu,"opened",true)
+        card.row=data.second
+        menu.itemAt(0).triggered()
+        compare(spy.count,0)
+        tryCompare(menu,"visible",false)
+    }
+    function test_shelfRefreshedRowKeepsItsMenu() {
+        const card=createTemporaryObject(posterComponent,testCase,{row:rows[0]})
+        let hidden=null
+        card.hideRequested.connect(row => hidden=row)
+        mouseClick(card,30,30,Qt.RightButton)
+        const menu=findChild(card,"vaultPosterMenu")
+        tryCompare(menu,"opened",true)
+        const refreshed=Object.assign({},rows[0])
+        card.row=refreshed
+        compare(menu.opened,true)
+        menu.itemAt(0).triggered()
+        verify(hidden === refreshed)
+    }
     function test_continueReadingShape() {
         const card = createTemporaryObject(cardComponent, testCase, {row: rows[0]})
         compare(card.reading, true)

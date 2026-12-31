@@ -8,6 +8,7 @@ Item {
     height: 760
     property string currentWorld: ""
     property string readingRoomTitleId: ""
+    property Item readingRoomReturnFocus: null
     readonly property bool immersive: readingRoomTitleId !== ""
 
     // Theatre's inactive See All overlay normally inherits the shell's theme.
@@ -51,7 +52,10 @@ Item {
         height: 40
         accessibleName: "Back"
         onVisibleChanged: if (visible) forceActiveFocus(Qt.OtherFocusReason)
-        onTriggered: shell.readingRoomTitleId = ""
+        onTriggered: {
+            shell.readingRoomTitleId = ""
+            shell.readingRoomReturnFocus?.forceActiveFocus(Qt.OtherFocusReason)
+        }
     }
 
     TestCase {
@@ -62,6 +66,7 @@ Item {
         function init() {
             shell.currentWorld = ""
             shell.readingRoomTitleId = ""
+            shell.readingRoomReturnFocus = null
             failOnWarning(/.*WorldPage\.qml:.*(ReferenceError|TypeError|Cannot assign|binding loop).*/i)
         }
 
@@ -177,25 +182,45 @@ Item {
                        "A suspended Continue row must not lose the current Discover row")
         }
 
-        function test_tankoban_reading_room_back_keeps_discover_position_and_focus() {
+        function test_tankoban_reading_room_back_keeps_discover_position_and_focus_data() {
+            return [
+                { tag: "visible-poster", offset: 970, clipped: false, focusTabs: false },
+                { tag: "clipped-poster", offset: 1600, clipped: true, focusTabs: false },
+                { tag: "new-tab-focus", offset: 1600, clipped: true, focusTabs: true }
+            ]
+        }
+
+        function test_tankoban_reading_room_back_keeps_discover_position_and_focus(data) {
             const tankoban = mount(tankobanComponent, "tankoban", "manga")
             ready(tankoban, "Tankoban")
             const flick = tankoban.world.pageFlickable
             tankoban.wall.currentIndex = 20
             tankoban.wall.forceActiveFocus(Qt.TabFocusReason)
             tryCompare(tankoban.wall, "activeFocus", true)
-            flick.contentY = 970
+            flick.contentY = data.offset
+            if (data.clipped) {
+                tryVerify(() => {
+                    const card = tankoban.wall.currentItem
+                    if (!card) return false
+                    const center = card.mapToItem(tankoban.wall, card.width / 2, card.height / 2)
+                    return center.y < 0 || center.y >= tankoban.wall.height
+                }, 2000, "The saved poster's center is outside the retained wall viewport")
+            }
 
             keyClick(Qt.Key_Return)
             tryCompare(shell, "readingRoomTitleId", "21")
             tryCompare(roomBack, "activeFocus", true)
             tryCompare(tankoban.browser, "active", false)
             verify(!tankoban.world.visible)
+            if (data.focusTabs)
+                shell.readingRoomReturnFocus = tankoban.world.dockedTabBar
             keyClick(Qt.Key_Return)
             tryCompare(shell, "readingRoomTitleId", "")
             tryCompare(tankoban.browser, "active", true)
-            compare(flick.contentY, 970, "Reading Room Back returns to the same part of Discover")
-            tryCompare(tankoban.wall, "activeFocus", true)
+            tryCompare(tankoban.world, "_discoverReturning", false)
+            const expectedFocus = data.focusTabs ? tankoban.world.dockedTabBar : tankoban.wall
+            tryCompare(expectedFocus, "activeFocus", true)
+            compare(flick.contentY, data.offset, "Reading Room Back returns to the same part of Discover")
             compare(tankoban.wall.currentIndex, 20)
         }
 

@@ -31,6 +31,8 @@ Item {
     readonly property real portraitSliderWidth: Math.max(0, Math.min(108, width - 5 * toolWidth - 28))
     readonly property real portraitToolsLeft: (width - 5 * toolWidth - portraitSliderWidth - 8) / 2
     readonly property bool slim: page !== "song"
+    readonly property bool portraitSlimHud: slim && root.Window.window?.narrowPortrait === true
+    readonly property int touchTargetSize: 44
     readonly property bool portraitVideoHud: !slim && !shellControls && !trailerControls && videoShown
         && root.Window.window?.narrowPortrait === true
     // The host positions the HUD; override only its horizontal geometry for portrait video.
@@ -43,15 +45,16 @@ Item {
     readonly property bool slimTight: slim && width < 440
     readonly property real songHeight: portraitLayout ? 152 + portraitIdentityInset : narrow ? 164 : 104
     readonly property real identityLeft: slimTight ? 10 : 18
-    readonly property real identityTop: slim ? (height - identitySize) / 2 : 13
+    readonly property real identityTop: portraitSlimHud ? 8 : slim ? (height - identitySize) / 2 : 13
     readonly property real identitySize: 44
     readonly property real toolsStep: portraitLayout ? toolWidth : slimTight ? 34 : 45
     readonly property real toolWidth: portraitLayout ? 44 : slimTight ? 32 : 40
     readonly property bool showVideoTool: !trailerControls && !shellControls && (!slim || pageData.hasVideo === true || videoShown || videoBusy)
     readonly property real slimIdentityWidth: Math.max(0,
-        Math.min(260, volumeLeft - transport.width - nowPlaying.x - (slimTight ? 8 : 24)))
+        Math.min(260, volumeLeft - (portraitSlimHud ? 0 : transport.width) - nowPlaying.x - (slimTight ? 8 : 24)))
     readonly property real transportCenter: trailerControls || portraitLayout ? width / 2 : slim
-        ? nowPlaying.x + slimIdentityWidth + (slimTight ? 4 : 12) + transport.width / 2
+        ? (portraitSlimHud ? width - identityLeft - transport.width / 2
+            : nowPlaying.x + slimIdentityWidth + (slimTight ? 4 : 12) + transport.width / 2)
         : narrow ? width - 18 - transport.width / 2
         : Math.min(width / 2, songToolsLeft - transport.width / 2 - 5)
     readonly property bool busy: !!pendingSong || pageData.sourceState === "finding" || pageData.sourceState === "retrying"
@@ -89,7 +92,9 @@ Item {
     readonly property real volumeLeft: portraitLayout ? portraitToolsLeft + 4 * toolsStep
         : slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + songVolumeOffset
     readonly property bool volumeMuted: pageData.mute === true || Number(pageData.volume) <= 0
-    readonly property real toolsTop: portraitLayout ? portraitIdentityInset + 100 : slim ? (height - 40) / 2 : narrow ? 74 : 14
+    readonly property real toolsTop: portraitLayout ? portraitIdentityInset + 100
+        : portraitSlimHud ? identityTop + (identitySize - 40) / 2
+        : slim ? (height - 40) / 2 : narrow ? 74 : 14
     property bool scrubbing: false
     property real previewPosition: 0
     property string scrubTrackKey: ""
@@ -113,7 +118,7 @@ Item {
     Theme {
         id: theme
     }
-    height: slim ? 72 : songHeight
+    height: slim ? (portraitSlimHud ? identitySize + touchTargetSize + 16 : 72) : songHeight
     Glass {
         anchors.fill: parent
         backdrop: root.backdrop
@@ -307,7 +312,7 @@ Item {
             Text {
                 objectName: "vinylBarArtist"
                 width: parent.width
-                text: root.displayedArtist + (root.slim && !root.pendingSong
+                text: root.displayedArtist + (root.slim && !root.portraitSlimHud && !root.pendingSong
                     ? " · " + elapsedLabel.text + " / " + totalTimeLabel.text : "")
                 color: theme.inkDimmer
                 font.family: theme.ui
@@ -320,7 +325,9 @@ Item {
         id: transport
         objectName: "vinylBarTransport"
         x: root.transportCenter - width / 2
-        y: root.portraitLayout ? root.portraitIdentityInset + 42 : root.identityTop + (root.identitySize - height) / 2
+        y: root.portraitLayout ? root.portraitIdentityInset + root.touchTargetSize + 2
+            : root.portraitSlimHud ? root.identityTop + root.identitySize
+            : root.identityTop + (root.identitySize - height) / 2
         spacing: root.portraitLayout ? 26 : root.slimTight ? 3 : 12
         KeyboardAction {
             objectName: "vinylBarPrev"
@@ -328,8 +335,8 @@ Item {
             focusOnPointer: false
             enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canPrevious === undefined || root.pageData.canPrevious)
             opacity: enabled ? 1 : 0.35
-            width: root.portraitLayout ? 48 : root.slimTight ? 26 : 32
-            height: root.portraitLayout ? 52 : 39
+            width: root.portraitLayout ? 48 : root.portraitSlimHud ? root.touchTargetSize : root.slimTight ? 26 : 32
+            height: root.portraitLayout ? 52 : root.portraitSlimHud ? root.touchTargetSize : 39
             accessibleName: "Previous track"
             onTriggered: root.pageData.next(-1)
             VinylControlIcon { anchors.centerIn: parent; width: 21; height: 21; symbol: "previous"; color: theme.ink }
@@ -340,7 +347,8 @@ Item {
             focusOnPointer: false
             focusRadius: 18
             focusPrimary: true
-            width: root.portraitLayout ? 52 : root.slimTight ? 36 : 39
+            readonly property int faceSize: root.portraitLayout ? 52 : root.slimTight ? 36 : 39
+            width: root.portraitSlimHud ? root.touchTargetSize : faceSize
             height: width
             y: (transport.height - height) / 2
             accessibleName: root.busy ? "Waiting for source" : "Play or pause"
@@ -350,7 +358,9 @@ Item {
                 else root.pageData.paused = !root.pageData.paused;
             }
             Rectangle {
-                anchors.fill: parent
+                anchors.centerIn: parent
+                width: play.faceSize
+                height: width
                 radius: width / 2
                 color: theme.gold
             }
@@ -363,7 +373,9 @@ Item {
             }
             BusyIndicator {
                 objectName: "vinylBarLoading"
-                anchors.fill: parent
+                anchors.centerIn: parent
+                width: play.faceSize
+                height: width
                 running: root.busy
                 visible: running
                 palette.dark: "#000000"
@@ -375,8 +387,8 @@ Item {
             focusOnPointer: false
             enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canNext === undefined || root.pageData.canNext)
             opacity: enabled ? 1 : 0.35
-            width: root.portraitLayout ? 48 : root.slimTight ? 26 : 32
-            height: root.portraitLayout ? 52 : 39
+            width: root.portraitLayout ? 48 : root.portraitSlimHud ? root.touchTargetSize : root.slimTight ? 26 : 32
+            height: root.portraitLayout ? 52 : root.portraitSlimHud ? root.touchTargetSize : 39
             accessibleName: "Next track"
             onTriggered: root.pageData.next(1)
             VinylControlIcon { anchors.centerIn: parent; width: 21; height: 21; symbol: "playNext"; color: theme.ink }
@@ -408,16 +420,22 @@ Item {
             event.accepted = true;
         }
         FocusRing { anchors.fill: parent; shown: seek.activeFocus; radius: 5 }
-        x: root.slim ? (root.narrow ? 18 : 21) : 18 + Math.max(26, elapsedLabel.implicitWidth) + 11
-        y: root.portraitLayout ? root.portraitIdentityInset + 4 : root.slim ? 0 : root.narrow ? 128 : 69
-        width: Math.max(0, root.slim ? root.width - 2 * x
+        x: root.portraitSlimHud ? root.identityLeft
+            : root.slim ? (root.narrow ? 18 : 21) : 18 + Math.max(26, elapsedLabel.implicitWidth) + 11
+        y: root.portraitLayout ? root.portraitIdentityInset
+            : root.portraitSlimHud ? transport.y
+            : root.portraitVideoHud ? root.toolsTop + 43
+            : root.slim ? 0 : root.narrow ? 128 : 69
+        width: Math.max(0, root.portraitSlimHud ? transport.x - x - 8
+            : root.slim ? root.width - 2 * x
             : root.width - 18 - x - Math.max(26, totalTimeLabel.implicitWidth) - 11)
-        height: root.portraitLayout ? 36 : root.slim ? 14 : 22
+        height: root.portraitLayout || root.portraitSlimHud || root.portraitVideoHud
+            ? root.touchTargetSize : root.slim ? 14 : 22
         Rectangle {
             objectName: "vinylBarProgressTrack"
-            y: root.slim ? 0 : (parent.height - height) / 2
+            y: root.portraitSlimHud ? 28 : root.slim ? 0 : (parent.height - height) / 2
             width: parent.width
-            height: root.slim && (seekPointer.containsMouse || root.scrubbing) ? 6 : 3
+            height: root.slim && !root.portraitSlimHud && (seekPointer.containsMouse || root.scrubbing) ? 6 : 3
             radius: height / 2
             color: theme.edge
             Rectangle {
@@ -451,10 +469,10 @@ Item {
         Text {
             id: elapsedLabel
             objectName: "vinylBarElapsed"
-            visible: !root.slim
-            anchors.right: parent.left
-            anchors.rightMargin: 11
+            visible: !root.slim || (root.portraitSlimHud && !root.pendingSong)
+            x: root.portraitSlimHud ? 0 : -width - 11
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: root.portraitSlimHud ? -9 : 0
             text: root.pageData.formatTime(root.displayedPosition)
             font.family: theme.ui
             font.pixelSize: root.portraitLayout ? 12 : 10
@@ -463,10 +481,10 @@ Item {
         Text {
             id: totalTimeLabel
             objectName: "vinylBarDuration"
-            visible: !root.slim
-            anchors.left: parent.right
-            anchors.leftMargin: 11
+            visible: !root.slim || (root.portraitSlimHud && !root.pendingSong)
+            x: root.portraitSlimHud ? parent.width - width : parent.width + 11
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: root.portraitSlimHud ? -9 : 0
             text: root.pageData.formatTime(root.pageData.duration)
             font.family: theme.ui
             font.pixelSize: root.portraitLayout ? 12 : 10

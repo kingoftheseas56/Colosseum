@@ -11,6 +11,10 @@ Item {
     readonly property bool inlineActive: singleRow && (toolsOpen || scrubbing)
     readonly property bool interacting: rail.seeking || inlineActive
     readonly property bool narrow: singleRow || width < 840
+    readonly property int touchTargetSize: 44
+    readonly property real compactButtonWidth: Math.min(touchTargetSize, Math.floor(width * .13))
+    // The six inline settings share the bottom row with Back and Reading tools.
+    readonly property bool wrappedSettings: singleRow && width - 8 - 2 * compactButtonWidth < 6 * touchTargetSize
     property string section: ""
     function closeInline() {
         section = ""
@@ -30,7 +34,8 @@ Item {
     onVisibleChanged: if (!visible) { scrubbing = false; toolsOpen = false }
     onNarrowChanged: toolsOpen = false
     readonly property bool showingNotice: !!(host.seekNotice || host.narrationStatus) && !scrubbing && !toolsOpen
-    implicitHeight: singleRow ? 54 : 54 + (scrubbing ? 40 : toolsOpen ? 48 : showingNotice ? 30 : 0)
+    implicitHeight: 54 + (singleRow ? (wrappedSettings && toolsOpen && !section ? touchTargetSize : 0)
+                                   : scrubbing ? 40 : toolsOpen ? 48 : showingNotice ? 30 : 0)
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         z: 1
@@ -72,17 +77,21 @@ Item {
         required property string label
         property string caption: ""
         signal pressed()
-        width: hud.singleRow && parent === settings ? Math.min(44, Math.floor((hud.width - 8 - 2 * tools.width) / 6))
-             : hud.narrow ? Math.min(44, Math.floor(hud.width * .13)) : 40
-        height: hud.narrow ? 44 : width
-        anchors.verticalCenter: parent.verticalCenter
+        readonly property real visualWidth: hud.singleRow && parent === settings
+            ? Math.min(hud.touchTargetSize, Math.floor((hud.width - 8 - 2 * hud.compactButtonWidth) / 6))
+            : hud.narrow ? hud.compactButtonWidth : 40
+        width: hud.singleRow && parent === settings ? hud.touchTargetSize : visualWidth
+        height: hud.narrow ? hud.touchTargetSize : width
+        anchors.verticalCenter: parent === settings ? undefined : parent.verticalCenter
         Rectangle {
             anchors.fill: parent
             radius: width / 2
             color: hit.containsMouse || hit.activeFocus ? Qt.alpha(hud.ink,.12) : "transparent"
         }
         Loader {
-            anchors.fill: parent
+            anchors.centerIn: parent
+            width: hud.singleRow ? button.visualWidth : button.width
+            height: button.height
             active: !!button.icon && !button.caption
             sourceComponent: App.PlayerIcon { kind: button.icon; ink: hud.ink }
         }
@@ -160,14 +169,14 @@ Item {
                 hud.toolsOpen = !hud.toolsOpen
             }
         }
-        Row {
+        Grid {
             id: settings
             visible: !hud.narrow || (hud.toolsOpen && !hud.section)
+            columns: hud.wrappedSettings ? 3 : 7
             x: hud.narrow ? (parent.width - width) / 2 : parent.width - width
-            y: hud.narrow && !hud.singleRow ? -48 : 0
-            height: hud.narrow && !hud.singleRow ? 48 : 54
-            spacing: hud.narrow ? 0 : 4
-            Button { icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
+            y: hud.narrow && !hud.singleRow ? -48 + (48 - height) / 2 : 54 - height - (hud.narrow ? 5 : 7)
+            columnSpacing: hud.narrow ? 0 : 4
+            Button { objectName: "readAlongSpeed"; icon: "speed"; label: qsTr("Speed"); caption: (hud.audio?.speed || 1) + "×"; onPressed: hud.audio.cycleSpeed() }
             Button { id: fontButton; objectName: "readAlongFontButton"; icon: "type"; label: qsTr("Font"); onPressed: hud.settingsRequested("font", fontButton) }
             Button { id: paperButton; objectName: "readAlongPaperToggle"; icon: hud.host.stock.dark ? "moon" : "sun"; label: qsTr("Paper"); onPressed: hud.settingsRequested("paper", paperButton) }
             Button { id: motionButton; objectName: "readAlongMotionButton"; icon: "audioLines"; label: qsTr("Spoken word"); onPressed: hud.settingsRequested("motion", motionButton) }

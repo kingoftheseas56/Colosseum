@@ -20,6 +20,14 @@ Item {
     property bool fitArtwork: false
     property var artworkResolver: null
     property real contentBottomInset: 0
+    readonly property bool phoneLayout: !!(seeAll.Window.window
+        && (seeAll.Window.window.narrowPortrait === true
+            || (seeAll.Window.window.androidHost && seeAll.Window.window.desktopPresentation !== true
+                && seeAll.Window.window.width < 840)))
+    AdaptiveLayout {
+        id: touchMetrics
+        androidHost: Qt.platform.os === "android" || seeAll.Window.window?.androidHost === true
+    }
     signal itemRequested(var item)
     signal backRequested()
 
@@ -128,14 +136,14 @@ Item {
     Item {
         id: header
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-        height: 64
+        height: Math.max(64, backRow.height + 8)
 
         Item {
             id: backRow
             anchors.left: parent.left; anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            width: chev.width + backLbl.width + 8
-            height: 40
+            width: Math.max(seeAll.phoneLayout ? backRow.height : 0, chev.width + backLbl.width + 8)
+            height: seeAll.phoneLayout ? Math.ceil(touchMetrics.targetSize(44)) : 40
             Text {
                 id: chev
                 text: "‹"                       // ‹ chevron (glyph, not emoji)
@@ -152,6 +160,7 @@ Item {
             }
             MouseArea {
                 id: backMa
+                objectName: "theatreSeeAllBack"
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
@@ -164,15 +173,23 @@ Item {
         }
 
         Column {
+            id: heading
+            objectName: "theatreSeeAllHeading"
             anchors.left: backRow.right; anchors.leftMargin: 24
+            anchors.right: seeAll.phoneLayout ? parent.right : undefined
+            anchors.rightMargin: seeAll.phoneLayout ? 12 : 0
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
             Text {
+                width: seeAll.phoneLayout ? heading.width : implicitWidth
+                elide: seeAll.phoneLayout ? Text.ElideRight : Text.ElideNone
                 text: seeAll.titleText
                 color: theme.ink
                 font.family: seeAll.titleFamily || theme.display; font.pixelSize: 22; font.weight: Font.DemiBold
             }
             Text {
+                width: seeAll.phoneLayout ? heading.width : implicitWidth
+                elide: seeAll.phoneLayout ? Text.ElideRight : Text.ElideNone
                 visible: seeAll.isExtension && seeAll.sourceLabel.length > 0
                 text: "via " + seeAll.sourceLabel
                 color: theme.inkDimmer

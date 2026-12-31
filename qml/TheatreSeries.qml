@@ -1716,10 +1716,12 @@ Item {
                             }
                             Rectangle {
                                 id: thumb
+                                objectName: "theatreEpisodeThumb_" + ep.absoluteIndex
                                 x: episodeNumberRail.x + episodeNumberRail.width + (page.phoneNarrow ? 8 : 16)
-                                y: page.phoneNarrow ? 10 : (parent.height - height) / 2
-                                width: page.phoneNarrow ? 152 : (ep.tiny ? 122 : (ep.narrow ? 142 : 172))
-                                height: page.phoneNarrow ? 86 : (ep.tiny ? 69 : (ep.narrow ? 80 : 96))
+                                y: page.phoneNarrow ? (106 - height) / 2 : (parent.height - height) / 2
+                                width: page.phoneNarrow ? Math.max(0, Math.min(152, rowActions.x - x - 8))
+                                                       : (ep.tiny ? 122 : (ep.narrow ? 142 : 172))
+                                height: page.phoneNarrow ? width * 86 / 152 : (ep.tiny ? 69 : (ep.narrow ? 80 : 96))
                                 radius: 7
                                 clip: true
                                 color: "#15171f"
@@ -1848,9 +1850,9 @@ Item {
                                 anchors.right: parent.right
                                 anchors.rightMargin: page.phoneNarrow ? page.bodyInset : theme.margin + 10
                                 anchors.verticalCenter: page.phoneNarrow ? undefined : parent.verticalCenter
-                                y: page.phoneNarrow ? 33 : 0
-                                width: 84
-                                height: 38
+                                y: page.phoneNarrow ? (104 - height) / 2 : 0
+                                width: 2 * height + 8
+                                height: page.phoneNarrow ? Math.ceil(touchMetrics.targetSize(44)) : 38
                             }
                             MouseArea {
                                 id: epMa
@@ -1869,9 +1871,9 @@ Item {
                                 objectName: "theatreEpisodePlay_" + String(page.episodeStreamId(ep.modelData))
                                 x: rowActions.x
                                 y: rowActions.y
-                                width: 38
-                                height: 38
-                                radius: 19
+                                width: rowActions.height
+                                height: rowActions.height
+                                radius: height / 2
                                 color: playMa.containsMouse ? theme.ink : Qt.rgba(1, 1, 1, 0.07)
                                 border.width: 1
                                 border.color: ep.nextUp ? theme.gold : theme.edge
@@ -1899,16 +1901,17 @@ Item {
                             // (inert check), queued (inert download dim), ready to queue.
                             Rectangle {
                                 id: epDl
+                                objectName: "theatreEpisodeDownload_" + sid
                                 property string sid: page.episodeStreamId(ep.modelData)
                                 property bool onDisk: (typeof Download !== "undefined")
                                     ? (Download.queueRevision, Download.hasVideo(sid)) : false
                                 property bool inQueue: page.queuedDownloadIds[sid] === true
                                 visible: typeof Download !== "undefined"
-                                x: rowActions.x + 46
+                                x: rowActions.x + rowActions.width - width
                                 y: rowActions.y
-                                width: 38
-                                height: 38
-                                radius: 19
+                                width: rowActions.height
+                                height: rowActions.height
+                                radius: height / 2
                                 color: epDlMa.containsMouse && !epDl.onDisk && !epDl.inQueue
                                        ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.05)
                                 border.width: 1
@@ -2132,7 +2135,7 @@ Item {
                 Item {
                     // Portrait uses the same dropdown as long-running shows on desktop.
                     width: parent.width
-                    height: 56
+                    height: Math.max(56, seasonTrigger.height + 8)
                     z: 40
                     visible: page.seasonMenuAvailable
                     Rectangle {
@@ -2140,8 +2143,8 @@ Item {
                         x: page.narrowPortrait ? page.bodyInset : theme.margin
                         anchors.verticalCenter: parent.verticalCenter
                         width: seasonTrigT.implicitWidth + 52
-                        height: 38
-                        radius: 19
+                        height: page.phoneNarrow ? Math.ceil(touchMetrics.targetSize(44)) : 38
+                        radius: height / 2
                         color: seasonTrigMa.containsMouse || page.seasonMenuOpen
                                ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.06)
                         border.width: 1
@@ -2222,7 +2225,7 @@ Item {
                                     required property var modelData
                                     required property int index
                                     width: seasonMenuList.width
-                                    height: 36
+                                    height: page.phoneNarrow ? seasonTrigger.height : 36
                                     radius: 9
                                     color: seasonMenuFocus.activeFocus && page.seasonMenuKeyboardIndex === smRow.index
                                         ? Qt.rgba(0.94,0.77,0.29,0.10)
