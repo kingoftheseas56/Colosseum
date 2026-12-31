@@ -165,6 +165,8 @@ public:
     // immediately, day-gate or not. Never blocks — safe to call from
     // main.cpp right after construction.
     Q_INVOKABLE void refreshIfDue(bool force = false);
+    Q_INVOKABLE QVariantList catalogueHome() const;
+    Q_INVOKABLE QVariantList catalogueSearch(const QString &query) const;
     Q_INVOKABLE void setBackgroundWorkSuspended(bool suspended);
     void setForegroundPriorityActive(bool active);
 
@@ -327,6 +329,7 @@ private:
         const QList<BiblioRankSnapshot> &priorHistory, const QDateTime &capturedAt);
 
     BiblioCatalogStore m_store;
+    QString m_booksConnection;
     void prepareVaultIdentityIndex();
     BiblioCatalogStore::IdentityTitleIndex m_vaultIdentityIndex;
     bool m_vaultIdentityIndexLoading = false;

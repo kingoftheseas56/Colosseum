@@ -42,6 +42,7 @@
 #include <QCoreApplication>
 #include <QDate>
 #include <QEventLoop>
+#include <QFile>
 #include <QHash>
 #include <QList>
 #include <QSet>
@@ -1713,6 +1714,35 @@ void testLazyEnrichmentIdempotentPerSession()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+
+    if (argc == 3 && app.arguments().at(1) == QStringLiteral("--books-index")) {
+        QTemporaryDir dir;
+        if (!dir.isValid())
+            return 1;
+        const auto path = dir.filePath(QStringLiteral("biblio-v1.sqlite"));
+        {
+            BiblioCatalog empty(path);
+            require(empty.catalogueHome().isEmpty() && empty.catalogueSearch(QStringLiteral("Dune")).isEmpty(),
+                    "no index falls back to existing providers");
+        }
+        require(QFile::copy(app.arguments().at(2), dir.filePath(QStringLiteral("biblio-books-v1.sqlite"))),
+                "install temporary test index");
+        BiblioCatalog catalog(path);
+        require(!catalog.ready() && catalog.catalogueHome().size() >= 44, "offline Home before daily refresh");
+        auto first = [&](const QString &query, const QString &uri) {
+            const auto row = catalog.catalogueSearch(query).value(0).toMap();
+            std::cout << query.toStdString() << " -> " << row.value("title").toString().toStdString() << '\n';
+            require(row.value("inventaireUri").toString() == uri && !row.value("cover").toString().isEmpty(),
+                    "ranked title has provider identity and cover");
+        };
+        first(QStringLiteral("1984"), QStringLiteral("wd:Q208460"));
+        first(QStringLiteral("Hary Potter"), QStringLiteral("wd:Q43361"));
+        first(QStringLiteral("Hobbit"), QStringLiteral("wd:Q74287"));
+        first(QStringLiteral("Slow Horses Mick Herron"), QStringLiteral("wd:Q108063656"));
+        first(QStringLiteral("Stormlight Archive"), QStringLiteral("wd:Q2136877"));
+        require(catalog.catalogueSearch(QStringLiteral("*!")).isEmpty(), "ignore punctuation");
+        return g_failures ? 1 : 0;
+    }
 
     testCachedFirstPaint();
     testEbookPageWorkUsesExactIdentity();

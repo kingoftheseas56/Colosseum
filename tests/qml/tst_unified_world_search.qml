@@ -25,12 +25,111 @@ TestCase {
         App.BiblioSearch {
             width: suite.width; height: suite.height
             historyStore: null
+            onBookRequested: book => suite.opened = book
             searchDispatcher: (query, done) => done([
                 {id: "book", title: "Dune", author: "Frank Herbert", year: 1965},
                 {id: "book2", title: "Dune Messiah", author: "Frank Herbert"}
             ], "")
             audioSearchDispatcher: (query, done) => done([{workId: "audio", title: "Children of Dune"}], "")
         }
+    }
+
+    Component {
+        id: catalogueHome
+        App.BiblioWorld {
+            width: suite.width; height: suite.height
+            onBookRequested: book => suite.opened = book
+        }
+    }
+
+    function work(i) {
+        return {id: "inventaire:wd:" + i, inventaireUri: "wd:" + i,
+                title: i ? "Novel " + i : "Dune", author: i ? "Writer " + i : "Frank Herbert",
+                year: i % 2 ? "2018" : "1937", cover: "",
+                bookSeries: i < 4 ? [{id: "s" + i, name: "Saga " + i, numberText: "1"}] : []};
+    }
+
+    function test_catalogueHomeBeforeRefresh() {
+        const titles = [];
+        for (let i = 0; i < 70; ++i) titles.push(work(i));
+        const page = createTemporaryObject(catalogueHome, suite, {
+            homeCatalogue: {ready: false, catalogueHome: () => titles}
+        });
+        verify(page);
+        compare(page.featuredRows.length, 4);
+        compare(page.bookRows.map(s => s.key), ["popular", "modern", "classics"]);
+        const ids = page.featuredRows.map(s => s.raw.id);
+        for (const shelf of page.bookRows) {
+            compare(shelf.items.length, 20);
+            for (const card of shelf.items) {
+                verify(!ids.includes(card.id));
+                ids.push(card.id);
+            }
+        }
+        suite.opened = null;
+        page._openFeaturedSlide(0);
+        compare(suite.opened.id, titles[0].id);
+    }
+
+    function test_catalogueKeepsNativeRelevanceOrder() {
+        const hits = [];
+        for (let i = 0; i < 24; ++i) hits.push(work(i));
+        const page = createTemporaryObject(biblioSearch, suite, {
+            bookCatalogue: {catalogueSearch: q => hits},
+            searchDispatcher: (q, done) => done([], ""),
+            audioSearchDispatcher: (q, done) => done([], "")
+        });
+        page.fillAndSearch("Dun");
+        compare(page.results.filter(r => !r.series).map(r => r.data.id), hits.map(r => r.id));
+    }
+
+    function test_numberedSeriesOpensVolumeOneWithoutAudioLookup() {
+        const hits = [work(0), work(1), work(2)];
+        for (let i = 0; i < hits.length; ++i)
+            hits[i].bookSeries = [{id: "wd:series", name: "Saga", numberText: ["0.5", "2", "1"][i]}];
+        const page = createTemporaryObject(biblioSearch, suite, {
+            bookCatalogue: {catalogueSearch: q => hits},
+            searchDispatcher: (q, done) => done([], ""),
+            audioSearchDispatcher: (q, done) => done([], "")
+        });
+        page.fillAndSearch("Saga");
+        page.openTop();
+        compare(suite.opened.id, hits[2].id);
+        compare(suite.opened.seriesContext.id, "");
+        compare(suite.opened.seriesContext.inventaireUri, "wd:series");
+        compare(suite.opened.seriesContext.volumes.length, 2);
+    }
+
+    function test_catalogueSearchWhileProvidersLoad() {
+        let books, audio;
+        const page = createTemporaryObject(biblioSearch, suite, {
+            bookCatalogue: {catalogueSearch: q => q === "Dune" ? [work(0)] : []},
+            searchDispatcher: (q, done) => { books = done; },
+            audioSearchDispatcher: (q, done) => { audio = done; }
+        });
+        page.fillAndSearch("Dune");
+        compare(page.topResult.data.book.id, "inventaire:wd:0");
+        verify(!page.topResult.ebook && !page.topResult.audiobook);
+        page.resultFilter = 1;
+        compare(page.resultCount, 0);
+        page.resultFilter = 0;
+        audio([{workId: "audio-id", title: "Dune", author: "Frank Herbert"}], "");
+        books([{id: "7", title: "Dune", author: "Frank Herbert"}], "");
+        compare(page.results.filter(r => !r.series).length, 1);
+        verify(page.topResult.ebook && page.topResult.audiobook);
+        suite.opened = null;
+        page.openTop();
+        compare(suite.opened.id, "7");
+        compare(suite.opened.audiobookWorkId, "audio-id");
+        compare(suite.opened.inventaireUri, "wd:0");
+        verify(!suite.opened.searchEditions);
+        page.fillAndSearch("Other");
+        compare(page.resultCount, 0);
+        page.fillAndSearch("Dune");
+        books([], "offline");
+        audio([], "offline");
+        compare(page.topResult.data.book.id, "inventaire:wd:0");
+        compare(page.searchError, "");
     }
 
     function catalogue(rows) {

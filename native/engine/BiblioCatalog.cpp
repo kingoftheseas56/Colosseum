@@ -3,6 +3,10 @@
 #include "BiblioTaxonomy.h"
 #include "MediaTitleNormalization.h"
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QUuid>
 #include <QJsonObject>
 #include <QRegularExpression>
 
@@ -228,6 +232,24 @@ BiblioCatalog::BiblioCatalog(const QString &dbPath, IBiblioTransport *transport,
     QDir().mkpath(QFileInfo(dbPath).absolutePath());
     m_store.open(dbPath);
 
+    const auto index = QFileInfo(dbPath).dir().filePath(QStringLiteral("biblio-books-v1.sqlite"));
+    if (QFileInfo(index).isFile()) {
+        const auto name = QUuid::createUuid().toString();
+        {
+            auto books = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+            books.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=50"));
+            books.setDatabaseName(index);
+            if (books.open()) {
+                QSqlQuery check(books);
+                if (check.exec(QStringLiteral("PRAGMA user_version")) && check.next()
+                        && check.value(0).toInt() == 1)
+                    m_booksConnection = name;
+            }
+        }
+        if (m_booksConnection.isEmpty())
+            QSqlDatabase::removeDatabase(name);
+    }
+
     if (transport) {
         m_transport = transport; // NOT owned — caller's lifetime
     } else {
@@ -434,8 +456,145 @@ void BiblioCatalog::finishVaultLookup(const QString &key, const QList<BiblioSour
     job.pending = false;
 }
 
+// Optional local ColosseumDB projection. Keep it separate from daily provider
+// refreshes so the first search and Home shelves also work offline.
+namespace {
+QVariantMap catalogueBook(const QSqlQuery &q)
+{
+    const QString uri = q.value(0).toString();
+    const QString cover = q.value(3).toString();
+    const auto memberships = QJsonDocument::fromJson(q.value(5).toByteArray()).array();
+    return {{QStringLiteral("id"), QStringLiteral("inventaire:") + uri},
+            {QStringLiteral("inventaireUri"), uri},
+            {QStringLiteral("source"), QStringLiteral("Inventaire")},
+            {QStringLiteral("title"), q.value(1)},
+            {QStringLiteral("author"), q.value(2)},
+            {QStringLiteral("cover"), cover.startsWith(QStringLiteral("https://inventaire.io/img/entities/"))
+                                         ? cover : QString()},
+            {QStringLiteral("year"), q.value(4).toString()},
+            {QStringLiteral("bookSeries"), memberships.toVariantList()}};
+}
+
+bool oneEdit(QStringView a, QStringView b)
+{
+    if (a.size() > b.size())
+        return oneEdit(b, a);
+    if (b.size() - a.size() > 1)
+        return false;
+    qsizetype i = 0;
+    while (i < a.size() && a[i] == b[i])
+        ++i;
+    if (i == a.size())
+        return a.size() != b.size();
+    return a.sliced(i + (a.size() == b.size() ? 1 : 0)) == b.sliced(i + 1);
+}
+} // namespace
+
+QVariantList BiblioCatalog::catalogueHome() const
+{
+    if (m_booksConnection.isEmpty())
+        return {};
+    QSqlQuery q(QSqlDatabase::database(m_booksConnection));
+    // The export assigns rowids in popularity order. Give different authors
+    // a turn before a long series consumes the entire first screen.
+    if (!q.exec(QStringLiteral("SELECT uri,title,authors,cover_url,year,memberships "
+                               "FROM books ORDER BY rowid LIMIT 250")))
+        return {};
+    QVariantList rows;
+    QSet<QString> authors;
+    while (q.next()) {
+        auto book = catalogueBook(q);
+        const auto author = q.value(2).toString().toCaseFolded();
+        if (authors.contains(author) || book.value(QStringLiteral("cover")).toString().isEmpty())
+            continue;
+        authors.insert(author);
+        rows.append(book);
+    }
+    return rows;
+}
+
+QVariantList BiblioCatalog::catalogueSearch(const QString &query) const
+{
+    if (m_booksConnection.isEmpty() || query.trimmed().size() < 2)
+        return {};
+    static const QRegularExpression wordBreak(QStringLiteral("[^\\p{L}\\p{N}]+"));
+    const auto words = query.left(256).toLower().split(wordBreak, Qt::SkipEmptyParts).mid(0, 12);
+    if (words.isEmpty())
+        return {};
+    auto db = QSqlDatabase::database(m_booksConnection);
+    auto matches = [&](const QString &expression, const QStringList &variants) {
+        QJsonArray names;
+        for (const auto &name : variants) {
+            names.append(name);
+            names.append(QStringLiteral("the ") + name);
+        }
+        QSqlQuery q(db);
+        // Same ordering as the projection's offline search check. All tokens
+        // are quoted literals, never FTS operators supplied by the caller.
+        q.prepare(QStringLiteral(
+            "WITH names AS MATERIALIZED (SELECT value FROM json_each(?)) "
+            "SELECT uri,title,authors,cover_url,year,memberships FROM books WHERE books MATCH ? "
+            "ORDER BY CASE WHEN lower(title) IN names THEN 0 "
+            "WHEN EXISTS(SELECT 1 FROM json_each(books.aliases) WHERE lower(value) IN names) THEN 1 "
+            "WHEN lower(series) IN names THEN 3 - first_volume "
+            "WHEN lower(authors) IN names THEN 4 ELSE 5 END, "
+            "CASE WHEN lower(authors) IN names THEN popularity END DESC, "
+            "bm25(books,0,8,5,3,2), popularity DESC, uri LIMIT 24"));
+        q.addBindValue(QString::fromUtf8(QJsonDocument(names).toJson(QJsonDocument::Compact)));
+        q.addBindValue(expression);
+        QVariantList results;
+        if (q.exec())
+            while (q.next())
+                results.append(catalogueBook(q));
+        return results;
+    };
+    QStringList tokens;
+    for (const auto &word : words)
+        tokens.append(QStringLiteral("\"%1\"").arg(word));
+    auto result = matches(tokens.join(QLatin1Char(' ')) + QLatin1Char('*'), {query.trimmed().toLower()});
+    if (!result.isEmpty())
+        return result;
+
+    // Try one correction at a time. Restrict the vocabulary scan to the
+    // first letter and plausible lengths even on a miss.
+    for (qsizetype i = 0; i < words.size(); ++i) {
+        const auto &word = words.at(i);
+        if (word.size() < 4 || word.size() > 40)
+            continue;
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT term FROM terms WHERE term>=? AND term<? "
+                                 "AND length(term) BETWEEN ? AND ?"));
+        q.addBindValue(word.left(1));
+        q.addBindValue(QString(QChar(char16_t(word.front().unicode() + 1))));
+        q.addBindValue(int(word.size()) - 1);
+        q.addBindValue(int(word.size()) + 1);
+        if (!q.exec())
+            continue;
+        QStringList options, variants;
+        while (options.size() < 12 && q.next()) {
+            const auto term = q.value(0).toString();
+            if (oneEdit(word, term)) {
+                options.append(QStringLiteral("\"%1\"").arg(term));
+                auto corrected = words;
+                corrected[i] = term;
+                variants.append(corrected.join(QLatin1Char(' ')));
+            }
+        }
+        if (options.isEmpty())
+            continue;
+        auto fuzzy = tokens;
+        fuzzy[i] = QLatin1Char('(') + options.join(QStringLiteral(" OR ")) + QLatin1Char(')');
+        result = matches(fuzzy.join(QStringLiteral(" AND ")), variants);
+        if (!result.isEmpty())
+            return result;
+    }
+    return {};
+}
+
 BiblioCatalog::~BiblioCatalog()
 {
+    if (!m_booksConnection.isEmpty())
+        QSqlDatabase::removeDatabase(m_booksConnection);
     for (auto *reply : m_vaultReplies) {
         reply->disconnect(this); reply->cancel(); reply->deleteLater();
     }

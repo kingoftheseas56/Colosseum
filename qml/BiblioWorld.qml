@@ -29,16 +29,17 @@ WorldPage {
     signal audiobookGenreRequested(string genre)
     signal audiobookShelfRequested(string key)
 
-    // ── Featured carousel hydration: native Popular once BiblioCatalog is ready, the static
-    //    Catalog.biblioFeatured fallback until then. loadBiblio() is NOT called here anymore —
-    //    the native service is the source of truth once it has a published snapshot. ──
+    // The installed ColosseumDB snapshot is independent of the daily refresh.
+    // Keep the daily and bundled fallbacks for profiles without the snapshot.
+    property var homeCatalogue: typeof BiblioCatalog !== "undefined" ? BiblioCatalog : null
+    property var catalogueRows: null
     function _slideFromNative(row, index) {
         var t = BiblioApi.tone(index)
         var r = row || {}
         return {
             title: r.title || "",
             blurb: r.author ? ("By " + r.author + ".") : "Popular on Biblio.",
-            art: r.coverUrl || "",
+            art: r.coverUrl || r.cover || "",
             artKind: "poster",
             ghost: "B",
             c1: t[0], c2: t[1],
@@ -48,12 +49,31 @@ WorldPage {
     function _refreshFeaturedFromNative() {
         if (!biblio.lifecycleActive)
             return
-        if (typeof BiblioCatalog === "undefined" || !BiblioCatalog || BiblioCatalog.ready !== true)
+        if (catalogueRows?.length)
+            return
+        if (catalogueRows === null)
+            catalogueRows = (homeCatalogue?.catalogueHome?.() || []).map(
+                row => Object.assign(BiblioApi.bookForRoute(row), {ratingSource: ""}))
+        if (catalogueRows.length) {
+            const starters = catalogueRows.filter(r => r.bookSeries?.some(s => s.numberText === "1")).slice(0, 4)
+            const featured = starters.length === 4 ? starters : catalogueRows.slice(0, 4)
+            featuredRows = featured.map(biblio._slideFromNative)
+            const remaining = catalogueRows.filter(r => !featured.some(f => f.id === r.id))
+            const popular = remaining.slice(0, 20)
+            const rest = remaining.slice(20)
+            bookRows = [
+                {key: "popular", title: qsTr("Popular Books"), items: popular},
+                {key: "modern", title: qsTr("21st Century Books"), items: rest.filter(r => Number(r.year) >= 2001).slice(0, 20)},
+                {key: "classics", title: qsTr("Classics"), items: rest.filter(r => Number(r.year) > 0 && Number(r.year) < 1960).slice(0, 20)}
+            ].filter(s => s.items.length)
+            return
+        }
+        if (homeCatalogue?.ready !== true)
             return
         const shelves = []
         for (const [key, title] of [["popular", qsTr("Popular Books")], ["top-rated", qsTr("Top Rated")],
                                     ["classics", qsTr("Classics")]]) {
-            const rows = BiblioCatalog.discoverPage(key, "", "", biblio.showExplicit, 0, 20).items || []
+            const rows = homeCatalogue.discoverPage(key, "", "", biblio.showExplicit, 0, 20).items || []
             if (key === "popular")
                 featuredRows = rows.length ? rows.slice(0, 4).map(biblio._slideFromNative) : Catalog.biblioFeatured
             const items = rows.map(row => Object.assign(BiblioApi.bookForRoute(row), {ratingSource: ""}))
@@ -153,6 +173,9 @@ WorldPage {
             title: modelData.title
             visible: biblio.activeTab === "books"
             visualProfile: "gallery"
+            // Give the visible covers priority over the rest of the catalogue.
+            artworkViewport: Qt.rect(0, biblio.viewportContentY - y, width,
+                                    visible && biblio.lifecycleActive ? biblio.viewportHeight : 0)
             items: modelData.items
             onItemRequested: item => biblio.openBookCard(item)
         }

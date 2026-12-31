@@ -6,6 +6,8 @@ SearchSurface {
     id: biblio
 
     property bool audioFirst: false
+    property var bookCatalogue: typeof BiblioCatalog !== "undefined" ? BiblioCatalog : null
+    property var catalogueRows: []
     property var audiobookCatalog: null
     property var audioSearchDispatcher: function (query, done) {
         return AudiobookShelfApi.search(biblio.audiobookCatalog, query, done);
@@ -152,7 +154,7 @@ SearchSurface {
     function unify(books, audio) {
         const rows = [];
         const grouped = new Map();
-        function add(row, sound, index) {
+        function add(row, sound, index, catalogue) {
             if (!row?.title || (sound && !row.workId))
                 return;
             const key = BiblioApi.pairKey(row.title, row.author);
@@ -175,7 +177,10 @@ SearchSurface {
                 };
                 rows.push(item);
             }
-            if (sound) {
+            if (catalogue) {
+                if (!item.catalogue)
+                    item.catalogue = row;
+            } else if (sound) {
                 if (!item.audio)
                     item.audio = row;
                 if (!item.recordings.some(a => a.workId === row.workId))
@@ -188,20 +193,29 @@ SearchSurface {
                 if (!item.ebooks.some(e => e.id === row.id)) item.ebooks.push(row);
             }
         }
+        // A work is discovery metadata. Only an edition, recording or local
+        // file can establish format availability. Preserve the local order
+        // while online results fill in those details.
+        catalogueRows.forEach(r => add(r, false, -1, true));
         if (firstWasAudio)
             audio.forEach(r => add(r, true));
         books.forEach((r, i) => add(r, false, i));
         if (!firstWasAudio)
             audio.forEach(r => add(r, true));
-        const items = rows.map(r => {
-            const a = r.audio, e = r.ebook;
-            const book = Object.assign({}, e || {
+        const items = rows.map((r, position) => {
+            const a = r.audio, e = r.ebook, c = r.catalogue;
+            const book = Object.assign({}, e || c || {
                 id: "audio:" + a.workId,
                 title: a.title,
                 author: a.author,
                 year: a.year,
                 cover: a.cover
             });
+            if (c) {
+                book.inventaireUri = c.inventaireUri;
+                book.cover = book.cover || c.cover;
+                book.year = book.year || c.year;
+            }
             if (a) {
                 book.audiobookWorkId = a.workId;
                 book.audioCover = a.cover;
@@ -215,30 +229,35 @@ SearchSurface {
             const audiobook = !!a || localAudio;
             const description = [localBook ? qsTr("Ebook on device") : ebook ? qsTr("Ebook") : "", localAudio ? qsTr("Audiobook on device") : audiobook ? qsTr("Audiobook") : ""].filter(Boolean).join("   ·   ");
             const entry = {
+                position,
                 bookIndex: r.bookIndex,
                 title: book.title,
                 subtitle: [book.author, book.year].filter(Boolean).join("   ·   "),
                 description,
                 ebook,
                 audiobook,
-                aspect: e ? 0.662 : 1,
+                aspect: e || c ? 0.662 : 1,
                 local: localBook || localAudio,
                 cover: book.cover || a?.cover || "",
-                secondaryCover: e?.cover && a?.cover && e.cover !== a.cover ? a.cover : "",
+                secondaryCover: (e || c) && book.cover && a?.cover && book.cover !== a.cover ? a.cover : "",
                 data: {
                     kind: "book",
-                    id: e ? book.id || book.title : a.workId,
+                    id: e || c ? book.id || book.title : a.workId,
                     book
                 }
             };
             if (r.ebooks.length > 1)
                 book.searchEditions = r.ebooks;
-            for (const membership of a?.series || []) {
+            // Only group numbered main volumes. A prequel remains searchable
+            // without becoming the default book opened by a series match.
+            const numbered = (c?.bookSeries || []).filter(s => Number(s.numberText) >= 1);
+            for (const membership of (numbered.length ? numbered : a?.series || [])) {
                 if (!membership.name || !membership.id)
                     continue;
                 if (!grouped.has(membership.id))
                     grouped.set(membership.id, {
                         membership,
+                        catalogue: numbered.length > 0,
                         members: []
                     });
                 grouped.get(membership.id).members.push({
@@ -287,7 +306,9 @@ SearchSurface {
                     id: "series:" + m.id,
                     book: Object.assign({}, first, {
                         seriesContext: {
-                            id: m.id,
+                            // BiblioBook uses id to request AudioSilo volumes.
+                            id: group.catalogue ? "" : m.id,
+                            inventaireUri: group.catalogue ? m.id : "",
                             name: m.name,
                             volumes
                         }
@@ -298,7 +319,7 @@ SearchSurface {
         // For namesakes use the ebook catalogue's relevance order. Adding an
         // audio credit later must not promote another author over that match.
         const exact = items.filter(r => r.title.trim().toLowerCase() === term)
-        if (!resultFilter && bookLane.loading && !books.length && creditWindow.running
+        if (!resultFilter && !catalogueRows.length && bookLane.loading && !books.length && creditWindow.running
                 && !exact.some(r => r.local)
                 && (exact.length > 1 || (exact.length && !exact[0].data.book.author)))
             return []
@@ -309,8 +330,11 @@ SearchSurface {
         }
         items.sort((a,b) => {
             const diff = rank(b) - rank(a)
-            if (diff || rank(a) !== 2) return diff
-            return a.bookIndex - b.bookIndex
+            if (diff) return diff
+            // Qt's JS sort can reorder equal elements on a longer result page.
+            if (rank(a) === 2 && a.bookIndex !== undefined && b.bookIndex !== undefined)
+                return a.bookIndex - b.bookIndex
+            return a.position - b.position
         })
         if (resultFilter === 4)
             return series;
@@ -375,6 +399,7 @@ SearchSurface {
 
     onQueryChanged: {
         if (query.trim() !== provider.currentQuery) {
+            catalogueRows = [];
             biblio.stopDetails();
             setBooks.reset();
             setAudio.reset();
@@ -465,7 +490,7 @@ SearchSurface {
         property string currentQuery: ""
         readonly property bool showSuggestions: false
         readonly property bool loading: bookLane.loading || audioLane.loading || setBooks.loading || setAudio.loading
-        readonly property string error: bookLane.error || audioLane.error
+        readonly property string error: biblio.catalogueRows.length ? "" : bookLane.error || audioLane.error
         readonly property var groups: []
         readonly property var results: biblio.unify(bookLane.rows.concat(setBooks.rows), audioLane.rows)
 
@@ -480,6 +505,7 @@ SearchSurface {
 
         function search(query) {
             currentQuery = query;
+            biblio.catalogueRows = query.length >= 2 ? biblio.bookCatalogue?.catalogueSearch?.(query) || [] : [];
             biblio.stopDetails();
             setBooks.reset();
             setAudio.reset();
