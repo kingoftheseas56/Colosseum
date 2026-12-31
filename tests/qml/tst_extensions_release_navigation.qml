@@ -62,7 +62,8 @@ TestCase {
         const world = findChild(page, "extensionsStoreWorld")
         const index = findChild(page, "extensionsRowIndexSidebar")
         compare(index.automationRows, "Essentials\nMore Sources\nEnrichment\nCatalogues")
-        compare(page.essentials.length, 4)
+        compare(page.essentials.map(addon => addon.name).join(","),
+                "Torrentio,Folio,Mosaic,OpenSubtitles v3,Portus")
         compare(page.moreSources.length, 5)
         compare(page.enrichment.length, 4)
         compare(page.catalogues.length, 7)

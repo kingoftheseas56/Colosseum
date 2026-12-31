@@ -106,6 +106,8 @@ TestCase {
         addonRegistry.rows = []
         addonRegistry.tankorentNyaaSelected = false
         addonRegistry.tankorentAbbSelected = false
+        addonRegistry.tankorentGetComicsSelected = false
+        addonRegistry.tankorentLibgenSelected = false
         fetchAll = StoreApi.fetchAll
         StoreApi.fetchAll = callback => callback(StoreApi.withTorrentio([]), "")
         win.requestActivate()
@@ -185,6 +187,10 @@ TestCase {
         property var rows: []
         property bool tankorentNyaaSelected: false
         property bool tankorentAbbSelected: false
+        property bool tankorentGetComicsSelected: false
+        property bool tankorentLibgenSelected: false
+        function setTankorentGetComicsSelected(value) { tankorentGetComicsSelected = value; return true }
+        function setTankorentLibgenSelected(value) { tankorentLibgenSelected = value; return true }
         function setTankorentNyaaSelected(value) { tankorentNyaaSelected = value; return true }
         function setTankorentAbbSelected(value) { tankorentAbbSelected = value; return true }
         signal changed()
@@ -238,12 +244,21 @@ TestCase {
         opener.forceActiveFocus(Qt.TabFocusReason)
         keyClick(Qt.Key_Select)
         focusName("tankorentNyaaSwitch")
+        compare(findChild(page, "tankorentConfiguration").title, "Portus")
         keyClick(Qt.Key_Select)
         compare(addonRegistry.tankorentNyaaSelected, true)
         keyClick(Qt.Key_Down)
         focusName("tankorentAbbSwitch")
         keyClick(Qt.Key_Enter)
         compare(addonRegistry.tankorentAbbSelected, true)
+        keyClick(Qt.Key_Down)
+        focusName("tankorentGetComicsSwitch")
+        keyClick(Qt.Key_Select)
+        compare(addonRegistry.tankorentGetComicsSelected, true)
+        keyClick(Qt.Key_Down)
+        focusName("tankorentLibgenSwitch")
+        keyClick(Qt.Key_Select)
+        compare(addonRegistry.tankorentLibgenSelected, true)
         keyClick(Qt.Key_Down)
         keyClick(Qt.Key_Select)
         tryCompare(win, "activeFocusItem", opener)

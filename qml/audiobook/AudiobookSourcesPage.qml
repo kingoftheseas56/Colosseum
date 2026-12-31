@@ -160,7 +160,7 @@ FocusScope {
         anchors.verticalCenter: back.verticalCenter
         z: 1
         visible: page.hasDisabledProvider
-        text: qsTr("Configure Tankorent")
+        text: qsTr("Configure Portus")
         height: 38
         onClicked: page.extensionsRequested()
     }
@@ -266,7 +266,7 @@ FocusScope {
                 Repeater {
                     model: [
                         { id: "abb", name: qsTr("AudioBookBay") },
-                        { id: "tankorent", name: qsTr("Tankorent") }
+                        { id: "tankorent", name: qsTr("Portus") }
                     ]
                     delegate: ColumnLayout {
                         id: section

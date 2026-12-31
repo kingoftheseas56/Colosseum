@@ -67,24 +67,23 @@ var TABLE = [
     // Matched on the SITE name, deliberately, so both of a site's roles share one mark:
     // WeebCentral appears twice in Tankoban (locked catalogue + removable chapter-pages
     // well) and GetComics twice in comics — same logo, different job. (2026-07-25)
-    { file: "tankoyomi-comics.svg", m: function (id, n) { return id === "colosseum.well.tankoyomi-comics" || /^Tankoyomi Comics$/i.test(n); } },
-    { file: "tankoyomi.png",     m: function (id, n) { return id.indexOf("tankoyomi") >= 0 || /tankoyomi/i.test(n); } },
+    // Native extension IDs stay stable across display name changes.
+    { file: "mosaic.svg",  m: function (id, n) { return id === "colosseum.well.tankoyomi-comics" || (!id && /^Mosaic$/i.test(n)); } },
+    { file: "folio.svg",   m: function (id, n) { return id === "colosseum.well.tankoyomi" || (!id && /^Folio$/i.test(n)); } },
+    { file: "portus.svg",  m: function (id, n) { return id === "colosseum.well.indexers" || (!id && /^Portus$/i.test(n)); } },
+    { file: "cithara.svg", m: function (id, n) { return id === "colosseum.catalogue.turntable" || (!id && /^Cithara$/i.test(n)); } },
     { file: "weebcentral.png",  m: function (id, n) { return id.indexOf("weebcentral") >= 0 || /weeb.?central/i.test(n); } },
     { file: "getcomics.png",    m: function (id, n) { return id.indexOf("getcomics") >= 0 || /get.?comics/i.test(n); } },
     { file: "libgen.ico",       m: function (id, n) { return id.indexOf("libgen") >= 0 || /lib.?gen/i.test(n); } },
     { file: "audiobookbay.png", m: function (id, n) { return id.indexOf("audiobookbay") >= 0 || /audio.?book.?bay/i.test(n); } },
     { file: "applebooks.ico",   m: function (id, n) { return id.indexOf("applebooks") >= 0 || /apple ?books/i.test(n); } },
     { file: "anilist.png",      m: function (id, n) { return id.indexOf("anilist") >= 0 || /ani.?list/i.test(n); } },
-    // The one row whose mark we do not borrow because we own it: the Grand Database is
+    // The Grand Database is
     // ours, so it wears the house arch (rasterised from assets/icons/colosseum.ico, the
     // same mark as the app). Matched narrowly on the vault id so no other colosseum.*
     // row picks it up by accident.
     { file: "colosseum-grand-database.png",
       m: function (id, n) { return id.indexOf("catalogue.vault") >= 0 || /grand ?database/i.test(n); } },
-    // Tankorent wears the Tankoban 2 app mark — a film strip whose three frames are video,
-    // books and manga, which is exactly the three worlds it searches. Ours, so recolouring it
-    // to read on a dark plate is honest; a third-party mark would not be. (Hemanth 2026-07-26.)
-    { file: "tankorent.png",    m: function (id, n) { return id.indexOf("indexers") >= 0 || /tankorent/i.test(n); } },
     // NOT listed: ExtTorrents and Torrents-CSV, which publish no square mark —
     // ExtTorrents and Torrents-CSV publish no square mark either (ExtTorrents' only
     // logo is a 73x29 wordmark); they keep letters inside the Settings sheet.

@@ -57,11 +57,11 @@ assert.ok(qml.includes('../assets/icons/download.svg'),
     'download controls must use the real download glyph');
 
 for (const name of [
-    'Tributes', 'Grand Database', 'Tankoyomi',
-    'Tankorent'
+    'Tributes', 'Grand Database', 'Folio',
+    'Portus'
 ])
     assert.ok(qml.includes(name), 'missing House tile ' + name);
-// LibGen and GetComics are Tankorent sites, configured inside the Tankorent tile.
+// LibGen and GetComics are Portus sites, configured inside the Portus tile.
 for (const retired of ['colosseum.well.libgen', 'colosseum.well.getcomics.issues'])
     assert.ok(!qml.includes(retired), 'retired House tile still present ' + retired);
 

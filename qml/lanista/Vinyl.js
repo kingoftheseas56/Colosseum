@@ -46,7 +46,7 @@ function commands() {
         {name:"vinyl.play-shown", description:"Press Play, or a track row, on the shown album page.",
             arguments:{index:"optional integer: zero-based track index on the shown disc"},
             returns:"Request acceptance and current Vinyl playback and queue summary."},
-        {name:"vinyl.downloads", description:"List finished Tankorent album downloads (copies) for this profile.",
+        {name:"vinyl.downloads", description:"List finished Portus album downloads (copies) for this profile.",
             arguments:{},
             returns:"Copy IDs, album edition IDs, titles, track counts and availability."},
         {name:"vinyl.open-download", description:"Open a downloaded copy the way a Downloads poster does (outside its centre).",

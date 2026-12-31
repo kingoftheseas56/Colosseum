@@ -123,8 +123,9 @@ TestCase {
         return [
             {tag: "Torrentio", id: "com.stremio.torrentio.addon", art: "torrentio.png"},
             {tag: "OpenSubtitles", id: "org.stremio.opensubtitlesv3", art: "opensubtitles.png"},
-            {tag: "Tankoyomi", id: "colosseum.well.tankoyomi", art: "tankoyomi.png"},
-            {tag: "Tankorent", id: "colosseum.well.indexers", art: "tankorent.png"},
+            {tag: "Folio", id: "colosseum.well.tankoyomi", art: "folio.svg"},
+            {tag: "Mosaic", id: "colosseum.well.tankoyomi-comics", art: "mosaic.svg"},
+            {tag: "Portus", id: "colosseum.well.indexers", art: "portus.svg"},
             {tag: "yt-dlp", id: "colosseum.vinyl.ytdlp", art: "yt-dlp.svg"}
         ]
     }
@@ -272,7 +273,7 @@ TestCase {
         verify(page)
         page.readRelease({id: "issue-1", name: "Issue 1", url: "https://example.test/issue-1"})
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "Tankorent")
+        compare(prompt.request.addon.name, "Portus")
         compare(comics.requested, "")
         confirm()
         fakeRegistry.complete("colosseum.well.indexers")
@@ -285,7 +286,7 @@ TestCase {
         verify(chapters)
         chapters.requestExtensions()
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "Tankoyomi")
+        compare(prompt.request.addon.name, "Folio")
         compare(fakeRegistry.requested, "")
         confirm()
         fakeRegistry.complete("colosseum.well.tankoyomi")

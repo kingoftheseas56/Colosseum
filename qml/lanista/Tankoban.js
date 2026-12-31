@@ -166,7 +166,7 @@ function loadChapters(args) {
         && page.selectedChapterLanguage === "en" && page.mangaEngineRef
         && typeof page.mangaEngineRef.weebChapterCatalogue === "function"
     if (!page.tankoyomiEnabled && !metadataOnlyAvailable)
-        return error("UNAVAILABLE", "Tankoyomi is required to request this chapter catalogue.")
+        return error("UNAVAILABLE", "Folio is required to request this chapter catalogue.")
     if (!page.chaptersLoading) page.requestChapterMode()
     return { accepted: true, seriesId: args.seriesId }
 }

@@ -110,9 +110,9 @@ Item {
         check(scroll.contentItem.children.length < 50, "bounded live delegates")
         check(downloads.requested.length === 0, "no first page is fetched before a row settles")
         view.sourceEnabled = false
-        check(view.sourcePrompt.indexOf("Download the Tankoyomi") === 0, "missing extension")
+        check(view.sourcePrompt.indexOf("Download the Folio") === 0, "missing extension")
         view.tankoyomiEntry = { enabled: false }
-        check(view.sourcePrompt.indexOf("Enable Tankoyomi") === 0, "disabled extension")
+        check(view.sourcePrompt.indexOf("Enable Folio") === 0, "disabled extension")
         view.tankoyomiEntry = { enabled: true }
         check(view.extensionGateVisible && view.sourcePrompt.indexOf("Enable a source") === 0, "provider gate")
         view.requestExtensions()

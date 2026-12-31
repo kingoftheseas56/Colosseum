@@ -264,7 +264,7 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto saved = QJsonDocument::fromJson(file.readAll()).object();
         QCOMPARE(saved.value("extensions").toArray(), QJsonArray::fromVariantList(expected));
-        QCOMPARE(saved.value("defaultsVersion").toInt(), 25);
+        QCOMPARE(saved.value("defaultsVersion").toInt(), 26);
         file.close();
         ExtensionsStore restarted(nullptr);
         QCOMPARE(QJsonArray::fromVariantList(restarted.installed()), QJsonArray::fromVariantList(expected));
@@ -373,6 +373,50 @@ private slots:
         QVERIFY(!migrated.isInstalled(QStringLiteral("colosseum.well.indexers")));
     }
 
+    void rebrand_preserves_disabled_sources_and_order()
+    {
+        const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + QStringLiteral("/extensions/installed.json");
+        const QStringList ids{"colosseum.well.tankoyomi-comics", "colosseum.well.indexers",
+                              "colosseum.well.tankoyomi"};
+        const QStringList oldNames{"Tankoyomi Comics", "Tankorent", "Tankoyomi"};
+        const QStringList names{"Mosaic", "Portus", "Folio"};
+        QJsonArray rows;
+        for (int i = 0; i < ids.size(); ++i) {
+            auto row = legacyMangaWell(ids.at(i), QStringLiteral("https://example.org/%1/manifest.json").arg(i));
+            row.insert("enabled", false);
+            auto manifest = row.value("manifest").toObject();
+            manifest.insert("name", oldNames.at(i));
+            manifest.insert("logo", "https://example.org/obsolete.png");
+            manifest.insert("description", oldNames.at(i) + " sources");
+            row.insert("manifest", manifest);
+            rows.append(row);
+        }
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile out(path);
+        QVERIFY(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        out.write(QJsonDocument(QJsonObject{{"defaultsVersion", 25}, {"extensions", rows},
+                                            {"tankorentNyaaSelected", false}}).toJson());
+        out.close();
+
+        for (int pass = 0; pass < 2; ++pass) {
+            ExtensionsStore store(nullptr);
+            const QVariantList installed = store.installed();
+            QCOMPARE(installed.size(), ids.size());
+            QVERIFY(!store.tankorentNyaaSelected());
+            for (int i = 0; i < ids.size(); ++i) {
+                const auto row = installed.at(i).toMap();
+                QCOMPARE(row.value("id").toString(), ids.at(i));
+                QCOMPARE(row.value("enabled").toBool(), false);
+                QCOMPARE(row.value("transportUrl").toString(), rows.at(i).toObject().value("transportUrl").toString());
+                const auto manifest = row.value("manifest").toMap();
+                QCOMPARE(manifest.value("name").toString(), names.at(i));
+                QCOMPARE(manifest.value("description").toString(), names.at(i) + " sources");
+                QVERIFY(!manifest.contains("logo"));
+            }
+        }
+    }
+
     void explicit_tankorent_install_survives_restart()
     {
         ManifestFixture fixture;
@@ -388,6 +432,7 @@ private slots:
             QSignalSpy installed(&store, &ExtensionsStore::installFinished);
             store.install(url);
             QTRY_COMPARE(installed.count(), 1);
+            QCOMPARE(installed.first().at(1).toString(), QStringLiteral("Portus"));
             QVERIFY(store.tankorentMangaEnabled());
             QVERIFY(findById(store.installed(), QStringLiteral("colosseum.well.indexers"))
                         .value(QStringLiteral("enabled")).toBool());
@@ -617,7 +662,7 @@ private slots:
                  QStringLiteral("https://colosseum-tankoyomi.colosseum-watchparty-relay.workers.dev/manifest.json"));
         QCOMPARE(tankoyomi.value(QStringLiteral("manifest")).toMap()
                      .value(QStringLiteral("name")).toString(),
-                 QStringLiteral("Tankoyomi"));
+                 QStringLiteral("Folio"));
     }
 
     void existing_tankoyomi_row_refreshes_configuration_metadata()
@@ -662,7 +707,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 25);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 26);
     }
 
     void generation_14_worker_migration_preserves_tankoyomi_user_state()
@@ -722,7 +767,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 25);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 26);
     }
 
     void generation_14_custom_tankoyomi_url_is_not_overwritten()

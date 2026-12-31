@@ -91,18 +91,18 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(manifestJson, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        m_error = QStringLiteral("Tankoyomi manifest is invalid JSON");
+        m_error = QStringLiteral("Folio manifest is invalid JSON");
         return;
     }
     const QJsonObject root = document.object();
     m_defaultLanguage = normalizeLanguage(root.value(QStringLiteral("defaultLanguage")).toString());
     m_fallbackPolicy = root.value(QStringLiteral("fallbackPolicy")).toString();
     if (m_defaultLanguage.isEmpty()) {
-        m_error = QStringLiteral("Tankoyomi manifest has no default language");
+        m_error = QStringLiteral("Folio manifest has no default language");
         return;
     }
     if (m_fallbackPolicy != QLatin1String("same-language-only")) {
-        m_error = QStringLiteral("Tankoyomi manifest fallback policy must be same-language-only");
+        m_error = QStringLiteral("Folio manifest fallback policy must be same-language-only");
         return;
     }
 
@@ -111,7 +111,7 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
     QSet<QString> languageCodes;
     const QJsonArray languages = root.value(QStringLiteral("languages")).toArray();
     if (languages.isEmpty()) {
-        m_error = QStringLiteral("Tankoyomi manifest has no languages");
+        m_error = QStringLiteral("Folio manifest has no languages");
         return;
     }
 
@@ -122,20 +122,20 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
         language.label = languageObject.value(QStringLiteral("label")).toString().trimmed();
         language.countryCode = languageObject.value(QStringLiteral("countryCode")).toString().trimmed().toUpper();
         if (language.code.isEmpty() || language.label.isEmpty() || languageCodes.contains(language.code)) {
-            m_error = QStringLiteral("Tankoyomi manifest contains an invalid or duplicate language");
+            m_error = QStringLiteral("Folio manifest contains an invalid or duplicate language");
             return;
         }
         languageCodes.insert(language.code);
         const QJsonValue aliases = languageObject.value(QStringLiteral("aliases"));
         if (!aliases.isUndefined() && !aliases.isArray()) {
-            m_error = QStringLiteral("Tankoyomi manifest contains invalid language aliases");
+            m_error = QStringLiteral("Folio manifest contains invalid language aliases");
             return;
         }
         for (const QJsonValue &aliasValue : aliases.toArray()) {
             const QString alias = normalizeLanguage(aliasValue.toString());
             if (!aliasValue.isString() || alias.isEmpty() || alias == language.code
                 || language.aliases.contains(alias)) {
-                m_error = QStringLiteral("Tankoyomi manifest contains an invalid language alias");
+                m_error = QStringLiteral("Folio manifest contains an invalid language alias");
                 return;
             }
             language.aliases.append(alias);
@@ -154,13 +154,13 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
             provider.manifestEnabled = providerObject.value(QStringLiteral("enabled")).toBool(true);
             if (provider.id.isEmpty() || provider.name.isEmpty() || !safeEntry(provider.entry)
                 || providerIds.contains(provider.id)) {
-                m_error = QStringLiteral("Tankoyomi manifest contains an invalid or duplicate provider");
+                m_error = QStringLiteral("Folio manifest contains an invalid or duplicate provider");
                 return;
             }
             providerIds.insert(provider.id);
             const QJsonValue decorators = providerObject.value(QStringLiteral("titleDecorators"));
             if (!decorators.isUndefined() && !decorators.isArray()) {
-                m_error = QStringLiteral("Tankoyomi provider '%1' has invalid title decorators").arg(provider.id);
+                m_error = QStringLiteral("Folio provider '%1' has invalid title decorators").arg(provider.id);
                 return;
             }
             for (const QJsonValue &value : decorators.toArray()) {
@@ -168,7 +168,7 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
                 bool valid = value.isString() && !token.isEmpty();
                 for (const QChar character : token) valid = valid && character.isLetterOrNumber();
                 if (!valid) {
-                    m_error = QStringLiteral("Tankoyomi provider '%1' has an invalid title decorator").arg(provider.id);
+                    m_error = QStringLiteral("Folio provider '%1' has an invalid title decorator").arg(provider.id);
                     return;
                 }
                 if (!provider.titleDecorators.contains(token)) provider.titleDecorators.append(token);
@@ -176,7 +176,7 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
 
             provider.pageAccessPolicy = providerObject.value(QStringLiteral("pageAccessPolicy")).toString();
             if (provider.pageAccessPolicy != QLatin1String("public-https")) {
-                m_error = QStringLiteral("Tankoyomi provider '%1' has an invalid page access policy")
+                m_error = QStringLiteral("Folio provider '%1' has an invalid page access policy")
                               .arg(provider.id);
                 return;
             }
@@ -185,14 +185,14 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
             for (const QJsonValue &hostValue : hosts) {
                 const QString host = hostValue.toString().trimmed().toLower();
                 if (!safeHost(host)) {
-                    m_error = QStringLiteral("Tankoyomi provider '%1' has an invalid host allowlist")
+                    m_error = QStringLiteral("Folio provider '%1' has an invalid host allowlist")
                                   .arg(provider.id);
                     return;
                 }
                 if (!provider.allowedHosts.contains(host)) provider.allowedHosts.append(host);
             }
             if (provider.allowedHosts.isEmpty()) {
-                m_error = QStringLiteral("Tankoyomi provider '%1' has no allowed hosts").arg(provider.id);
+                m_error = QStringLiteral("Folio provider '%1' has no allowed hosts").arg(provider.id);
                 return;
             }
             provider.resourcePath = resourcePrefix + provider.entry;
@@ -207,13 +207,13 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
     }
 
     if (!languageCodes.contains(m_defaultLanguage)) {
-        m_error = QStringLiteral("Tankoyomi default language is not installed");
+        m_error = QStringLiteral("Folio default language is not installed");
         return;
     }
     for (const LanguageDescriptor &language : m_languages) {
         for (const QString &alias : language.aliases) {
             if (languageCodes.contains(alias)) {
-                m_error = QStringLiteral("Tankoyomi language alias '%1' collides with an installed code")
+                m_error = QStringLiteral("Folio language alias '%1' collides with an installed code")
                               .arg(alias);
                 return;
             }
@@ -221,7 +221,7 @@ void TankoyomiProviderRegistry::parse(const QByteArray &manifestJson, const QStr
     }
     for (const LanguageDescriptor &language : m_languages) {
         if (language.code == m_defaultLanguage && language.providers.isEmpty()) {
-            m_error = QStringLiteral("Tankoyomi default language has no inventory providers");
+            m_error = QStringLiteral("Folio default language has no inventory providers");
             return;
         }
     }

@@ -69,7 +69,7 @@ TestCase {
             signal changed()
             property var rows: [
                 { id: "colosseum.well.tankoyomi", enabled: false,
-                  manifest: { name: "Tankoyomi", behaviorHints: { configurable: true } } }
+                  manifest: { name: "Folio", behaviorHints: { configurable: true } } }
             ]
             property var calls: []
             function installed() { return rows }
@@ -220,7 +220,7 @@ TestCase {
         verify(languages !== null && providers !== null)
         verify(providers.x + providers.width <= scroll.width + 1)
         verify(scroll.contentHeight > scroll.height)
-        verify(logo !== null && String(logo.source).indexOf("tankoyomi.png") >= 0)
+        verify(logo !== null && String(logo.source).indexOf("folio.svg") >= 0)
     }
 
     function test_pip_width_stacks_panels_without_negative_geometry() {

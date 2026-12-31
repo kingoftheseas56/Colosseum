@@ -112,7 +112,7 @@ Item {
             tankorentInstalled = true
             tankorentEnabled = true
             revision++
-            installFinished("colosseum.well.indexers", "Tankorent")
+            installFinished("colosseum.well.indexers", "Portus")
         }
         function setEnabled(id, value) {
             if (id === "colosseum.well.indexers") { tankorentEnabled = value; revision++ }
@@ -421,10 +421,10 @@ Item {
            && directFakes.volumes.volMap["mal:501"][0].state === "ready",
            "manhwa-direct: an existing downloaded volume row and ready state must be preserved")
         ck(direct.tankoyomiEnabled === false && direct.chaptersLoading === false
-           && direct.chaptersError.indexOf("Tankoyomi") >= 0,
-           "manhwa-direct: disabled Tankoyomi must show its honest disabled state")
+           && direct.chaptersError.indexOf("Folio") >= 0,
+           "manhwa-direct: disabled Folio must show its honest disabled state")
         ck(directFakes.mangaEngine.catalogueCalls === 0,
-           "manhwa-direct: disabled Tankoyomi must make no chapter provider calls")
+           "manhwa-direct: disabled Folio must make no chapter provider calls")
         ck(direct.selectedChapterLanguage === "fr",
            "manhwa-direct: Chapter Mode must retain the configured default language")
 
@@ -743,7 +743,7 @@ Item {
             p6.sourcesPage.activateTankorent()
             ck(fakeExtensions.pendingUrl.indexOf("colosseum-tankorent") >= 0
                    && volService.sourceLookups.length === 0,
-               "case6b: the sheet starts the existing Tankorent install while withholding lookup")
+               "case6b: the sheet starts the existing Portus install while withholding lookup")
             fakeExtensions.finishInstall(false)
             ck(p6.sourcesPage.failureText === "fixture install failed"
                    && p6.sourcesPage.installingTankorent === false,
@@ -768,10 +768,10 @@ Item {
             fakeExtensions.setEnabled("colosseum.well.indexers", false)
             p6.sourcesPage.show({ "volumeId": "vol-3", "seriesTitle": "Monster" })
             ck(volService.sourceLookups.length === 1,
-               "case6f: installed but disabled Tankorent still withholds search")
+               "case6f: installed but disabled Portus still withholds search")
             p6.sourcesPage.activateTankorent()
             ck(volService.sourceLookups.length === 2 && volService.sourceLookups[1] === "vol-3",
-               "case6f: explicitly enabling installed Tankorent resumes that volume")
+               "case6f: explicitly enabling installed Portus resumes that volume")
             fakeExtensions.setTankorentNyaaSelected(false)
             ck(p6.sourcesPage.sourcesEnabled === false && p6.sourcesPage.rows.length === 0,
                "case6g: live provider disable clears the open source list")
@@ -781,41 +781,41 @@ Item {
             p6.sourcesPage.hide(true)
 
             // ── Case 7 (data-vault Slice 3, 2026-08-22): wake-on-ready ──
-            // Case 6c: Tankoyomi is a real extension gate, not a decorative row.
+            // Case 6c: Folio is a real extension gate, not a decorative row.
             var p6c = makePage("1", "Monster")
             p6c.extensionsRef = fakeExtensions
             p6c.mangaEngineRef = fakeMangaEngine
             fakeMangaEngine.catalogueCalls = 0
             fakeExtensions.setTankoyomiEnabled(false)
             p6c._enterChapterMode()
-            ck(p6c.chapterMode === true, "case6c: Chapter Mode still opens while Tankoyomi is off")
-            ck(p6c.tankoyomiEnabled === false, "case6c: page must observe Tankoyomi disabled")
+            ck(p6c.chapterMode === true, "case6c: Chapter Mode still opens while Folio is off")
+            ck(p6c.tankoyomiEnabled === false, "case6c: page must observe Folio disabled")
             ck(fakeMangaEngine.catalogueCalls === 0,
-               "case6c: disabled Tankoyomi must make zero provider calls")
+               "case6c: disabled Folio must make zero provider calls")
             ck(p6c.chapterCatalogueOnly && fakeMangaEngine.weebCatalogueCalls > 0,
-               "case6c: English chapter metadata loads independently of Tankoyomi")
+               "case6c: English chapter metadata loads independently of Folio")
             fakeMangaEngine.weebChapterCatalogueResults(p6c._chapterRequestId, "weeb-series",
                                                         [{id:"catalogue-chapter", number: 1}])
             ck(!p6c.chaptersLoading && p6c.chaptersModel.length === 1,
                "case6c: chapter metadata appears before source setup")
 
             fakeExtensions.setTankoyomiEnabled(true)
-            ck(p6c.tankoyomiEnabled === true, "case6d: page must observe Tankoyomi enabled")
+            ck(p6c.tankoyomiEnabled === true, "case6d: page must observe Folio enabled")
             ck(fakeMangaEngine.catalogueCalls === 1,
-               "case6d: enabling Tankoyomi must reload the Chapter Mode provider call")
+               "case6d: enabling Folio must reload the Chapter Mode provider call")
             ck(fakeMangaEngine.lastLanguage === "en",
-               "case6d: enabled Tankoyomi preserves the selected language")
+               "case6d: enabled Folio preserves the selected language")
 
             // ── Case 6d.1: live master disable/re-enable invalidates a stale request ──
             var requestBeforeDisable = p6c._chapterRequestId
             var callsBeforeDisable = fakeMangaEngine.catalogueCalls
             fakeExtensions.setTankoyomiEnabled(false)
             ck(p6c.chapterCatalogueOnly && p6c._chapterRequestId !== requestBeforeDisable,
-               "case6d.1: disabling Tankoyomi switches to a fresh metadata request")
+               "case6d.1: disabling Folio switches to a fresh metadata request")
             ck(p6c.chaptersModel.length === 0 && p6c.chapterSourceSeriesId === "",
-               "case6d.1: disabling Tankoyomi must clear stale Chapter Mode results")
+               "case6d.1: disabling Folio must clear stale Chapter Mode results")
             ck(fakeMangaEngine.catalogueCalls === callsBeforeDisable,
-               "case6d.1: disabling Tankoyomi must make no provider calls")
+               "case6d.1: disabling Folio must make no provider calls")
             fakeMangaEngine.chapterCatalogueResults(requestBeforeDisable, "stale-series",
                                                      [{ "id": "stale-chapter" }])
             ck(p6c.chaptersModel.length === 0 && p6c.chapterSourceSeriesId === "",
@@ -823,7 +823,7 @@ Item {
 
             fakeExtensions.setTankoyomiEnabled(true)
             ck(fakeMangaEngine.catalogueCalls === callsBeforeDisable + 1,
-               "case6d.1: re-enabling Tankoyomi must reload Chapter Mode")
+               "case6d.1: re-enabling Folio must reload Chapter Mode")
             ck(p6c._chapterRequestId !== "" && p6c._chapterRequestId !== requestBeforeDisable,
                "case6d.1: re-enable must issue a fresh request id")
 

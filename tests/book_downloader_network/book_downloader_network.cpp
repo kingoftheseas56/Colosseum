@@ -157,7 +157,7 @@ private slots:
         QSignalSpy failed(&books, &BookDownloader::failed);
         books.downloadBook(QString(32, 'a'), "none.epub");
         QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 3000);
-        QVERIFY(failed.first().at(1).toString().contains("Tankorent"));
+        QVERIFY(failed.first().at(1).toString().contains("Portus"));
         QVERIFY(server.requests.isEmpty());
         useTestSiteFile();
     }

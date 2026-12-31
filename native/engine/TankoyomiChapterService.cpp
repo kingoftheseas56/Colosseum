@@ -220,7 +220,7 @@ void TankoyomiChapterService::fetchCatalogue(const QString &requestId,
     if (!resolved.has_value()) {
         emit catalogueFailed(
             requestId,
-            QStringLiteral("No Tankoyomi chapter provider is configured for language '%1'.")
+            QStringLiteral("No Folio chapter provider is configured for language '%1'.")
                 .arg(language.trimmed()));
         return;
     }
@@ -229,7 +229,7 @@ void TankoyomiChapterService::fetchCatalogue(const QString &requestId,
     if (providers.isEmpty()) {
         emit catalogueFailed(
             requestId,
-            QStringLiteral("No Tankoyomi chapter provider is configured for language '%1'.")
+            QStringLiteral("No Folio chapter provider is configured for language '%1'.")
                 .arg(normalized.isEmpty() ? language : normalized));
         return;
     }
@@ -250,7 +250,7 @@ void TankoyomiChapterService::tryProviderChain(
     if (index < 0 || index >= providers.size()) {
         emit catalogueFailed(
             requestId,
-            QStringLiteral("No Tankoyomi chapter provider is available for language '%1'.")
+            QStringLiteral("No Folio chapter provider is available for language '%1'.")
                 .arg(language));
         return;
     }
@@ -265,7 +265,7 @@ void TankoyomiChapterService::tryProviderChain(
         emit catalogueFailed(
             requestId,
             provider ? provider->loadError()
-                     : QStringLiteral("Tankoyomi provider '%1' is unavailable").arg(descriptor.id));
+                     : QStringLiteral("Folio provider '%1' is unavailable").arg(descriptor.id));
         return;
     }
 
@@ -373,7 +373,7 @@ void TankoyomiChapterService::tryProviderChain(
     connect(attemptDeadline, &QTimer::timeout, scope,
             [state, failOrFallback, descriptor, language]() {
         if (state->settled) return;
-        const QString timeout = QStringLiteral("Tankoyomi provider '%1' (%2) attempt timeout")
+        const QString timeout = QStringLiteral("Folio provider '%1' (%2) attempt timeout")
                                     .arg(descriptor.id, language);
         qWarning().noquote() << timeout;
         failOrFallback(timeout);
@@ -399,14 +399,14 @@ void TankoyomiChapterService::fetchPages(const QString &requestId,
 {
     const auto parsed = TankoyomiIdentity::parseChapter(qualifiedChapterId);
     if (!parsed) {
-        emit pagesFailed(requestId, QStringLiteral("Not a valid Tankoyomi chapter id"));
+        emit pagesFailed(requestId, QStringLiteral("Not a valid Folio chapter id"));
         return;
     }
     TankoyomiScriptProvider *provider = providerFor(parsed->language, parsed->providerId);
     if (!provider || !provider->isReady()) {
         emit pagesFailed(requestId,
                          provider ? provider->loadError()
-                                  : QStringLiteral("Unknown Tankoyomi provider '%1' for '%2'")
+                                  : QStringLiteral("Unknown Folio provider '%1' for '%2'")
                                         .arg(parsed->providerId, parsed->language));
         return;
     }

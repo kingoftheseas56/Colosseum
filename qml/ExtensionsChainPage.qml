@@ -959,17 +959,17 @@ Item {
                 id: addonModel
                 ListElement {
                     modelExtensionId: "colosseum.well.tankoyomi"
-                    modelTitle: "Tankoyomi"
+                    modelTitle: "Folio"
                     modelSubtitle: "Chapter source"
-                    modelIcon: "../assets/addon-logos/tankoyomi.png"
+                    modelIcon: "../assets/addon-logos/folio.svg"
                     xPct: 0.182
                     isShared: false
                 }
                 ListElement {
                     modelExtensionId: "colosseum.well.indexers"
-                    modelTitle: "Tankorent"
+                    modelTitle: "Portus"
                     modelSubtitle: "Manga, books & audio"
-                    modelIcon: "../assets/addon-logos/tankorent.png"
+                    modelIcon: "../assets/addon-logos/portus.svg"
                     xPct: 0.3525
                     isShared: true
                 }

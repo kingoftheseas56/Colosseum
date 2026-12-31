@@ -94,16 +94,16 @@ Item {
     property string sourceMode: ""
     property string sourceFilter: "all"
     readonly property var providerOptions: sourceMode === "audio"
-        ? ["all", "Tankorent", "AudioBookBay"] : ["all", "LibGen", "Tankorent"]
+        ? ["all", "Portus", "AudioBookBay"] : ["all", "LibGen", "Portus"]
     readonly property int sourceCount: sourceMode === "audio" ? audioResults.length : torrents.length + editions.length
     readonly property var filteredAudio: sourceFilter === "all" ? audioResults
-        : audioResults.filter(row => includesProvider(row.request ? "Tankorent" : "AudioBookBay"))
+        : audioResults.filter(row => includesProvider(row.request ? "Portus" : "AudioBookBay"))
     function includesProvider(provider) { return sourceFilter === "all" || sourceFilter === provider }
     function providerCount(provider) {
         if (provider === "all") return sourceCount
         if (sourceMode === "audio")
-            return audioResults.filter(row => (row.request ? "Tankorent" : "AudioBookBay") === provider).length
-        return provider === "Tankorent" ? torrents.length : editions.length
+            return audioResults.filter(row => (row.request ? "Portus" : "AudioBookBay") === provider).length
+        return provider === "Portus" ? torrents.length : editions.length
     }
     readonly property int selectedSourceCount: providerCount(sourceFilter)
     onSelectedSourceCountChanged: if (!selectedSourceCount) sourceFilter = "all"
@@ -1240,13 +1240,13 @@ Item {
         if (!here && transport === "books" && stateName !== "done" && !detail._inFlight(stateName)
                 && !detail.libgenEnabled) {
             detail._invalidateReadIntent()
-            detail.readError = qsTr("LibGen is off. Turn it on in Tankorent.")
+            detail.readError = qsTr("LibGen is off. Turn it on in Portus.")
             return false
         }
         if (!here && transport === "torrent" && stateName !== "done" && !detail._inFlight(stateName)
                 && !detail.tankorentEnabled) {
             detail._invalidateReadIntent()
-            detail.readError = "Tankorent is disabled in Extensions"
+            detail.readError = "Portus is disabled in Extensions"
             return false
         }
         detail.pendingReadTransport = transport
@@ -1543,7 +1543,7 @@ Item {
         }
         if (!detail.tankorentEnabled) {
             if (!detail.requestSource("colosseum.well.indexers", function() { detail.downloadTorrent(row) }))
-                detail.readError = qsTr("Tankorent is needed to download this edition.")
+                detail.readError = qsTr("Portus is needed to download this edition.")
             return
         }
         detail.explicitEditionMd5 = ""
@@ -2063,8 +2063,8 @@ Item {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: detail.sourceMode === "book" ? qsTr("Searched LibGen and Tankorent.")
-                                                       : qsTr("Searched AudioBookBay and Tankorent.")
+                    text: detail.sourceMode === "book" ? qsTr("Searched LibGen and Portus.")
+                                                       : qsTr("Searched AudioBookBay and Portus.")
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 14
                 }
                 BookAction {
@@ -2694,7 +2694,7 @@ Item {
                         Item {
                             id: torrentList
                             objectName: "biblioTorrentResults"
-                            visible: detail.tankorentEnabled && detail.includesProvider("Tankorent")
+                            visible: detail.tankorentEnabled && detail.includesProvider("Portus")
                                      && (detail.torrents.length > 0 || !detail.editions.length || detail.unsupportedTorrents)
                             width: parent.width
                             height: torCol.implicitHeight
@@ -2716,8 +2716,8 @@ Item {
                                     Text {
                                         anchors.left: parent.left; anchors.leftMargin: 18
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: detail.torLoading ? qsTr("Searching Tankorent…")
-                                            : detail.unsupportedTorrents ? detail.unsupportedBookMessage() : qsTr("No Tankorent sources found")
+                                        text: detail.torLoading ? qsTr("Searching Portus…")
+                                            : detail.unsupportedTorrents ? detail.unsupportedBookMessage() : qsTr("No Portus sources found")
                                         color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                                     }
                                 }
@@ -2750,7 +2750,7 @@ Item {
                                             entry: torRow.modelData
                                             rowIndex: torRow.index
                                             list: torrentList
-                                            providerName: "Tankorent"
+                                            providerName: "Portus"
                                             editionId: entry.infoHash || ""
                                             transport: "torrent"
                                             supported: detail.supportsTorrent(entry)
@@ -2826,7 +2826,7 @@ Item {
                     width: parent.width
                     visible: !detail.tankorentEnabled && !detail.audiobookBayEnabled
                     namePrefix: "audiobookSource"
-                    message: qsTr("Enable Tankorent to find audiobook downloads.")
+                    message: qsTr("Enable Portus to find audiobook downloads.")
                     androidHost: detail.androidHost
                     phoneLayout: detail.androidHost && detail.width < 840
                     actionLabel: qsTr("Find audiobook downloads")
@@ -2954,7 +2954,7 @@ Item {
                             }
                         }
                         Item {
-                            visible: detail.tankorentEnabled && detail.includesProvider("Tankorent")
+                            visible: detail.tankorentEnabled && detail.includesProvider("Portus")
                                      && (!!detail.audioTorError || (!detail.audioResults.length && !detail.abLoading))
                             width: parent.width; height: Math.max(52, audioStatus.implicitHeight + 16)
                             Text {
@@ -2963,10 +2963,10 @@ Item {
                                 anchors.left: parent.left; anchors.leftMargin: 18
                                 anchors.right: audioRetry.left; anchors.verticalCenter: parent.verticalCenter
                                 wrapMode: Text.Wrap
-                                text: detail.audioTorToken ? qsTr("Searching Tankorent…")
+                                text: detail.audioTorToken ? qsTr("Searching Portus…")
                                     : detail.audioTorError ? detail.audioTorError
                                     : !detail.book?.author ? qsTr("An author is needed to match audiobooks")
-                                    : qsTr("No matching Tankorent editions")
+                                    : qsTr("No matching Portus editions")
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                             }
                             BookAction {
@@ -2994,7 +2994,7 @@ Item {
                                     entry: abRow.modelData
                                     list: audiobookList
                                     rowIndex: abRow.index
-                                    providerName: entry.request ? "Tankorent" : "AudioBookBay"
+                                    providerName: entry.request ? "Portus" : "AudioBookBay"
                                     formatLabel: String(entry.format || "Audio").toUpperCase().slice(0, 6)
                                     status: abRow.rowState
                                     progress: abCol.abPct

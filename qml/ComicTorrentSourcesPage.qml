@@ -567,7 +567,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignRight
                     wrapMode: sheet.narrowPortrait ? Text.WordWrap : Text.NoWrap
-                    text: sheet.directAvailable ? "GetComics · Tankorent" : "Tankorent"
+                    text: sheet.directAvailable ? "GetComics · Portus" : "Portus"
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12; font.letterSpacing: 1
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }

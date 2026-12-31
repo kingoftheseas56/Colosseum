@@ -284,7 +284,7 @@ QVariantList buildRows(const QVariantMap& work, const QString& pairKey,
             {"narrators", narrators},
             {"format", format},
             {"size", humanSize(result.sizeBytes)},
-            {"sourceLabel", QStringLiteral("Tankorent")},
+            {"sourceLabel", QStringLiteral("Portus")},
             {"seeders", result.seeders},
             {"detailsUrl", result.detailsUrl},
             {"unresolved", true},
@@ -356,7 +356,7 @@ void AudiobookTorrents::search(const QString& token, const QVariantMap& work,
     });
     if (!m_search || !isEligible(work) || recordingId.trimmed().isEmpty()
         || targetCount != 1 || pairKey.trimmed().isEmpty()) {
-        emit searchFinished(token, {}, tr("Tankorent requires a standalone audiobook."));
+        emit searchFinished(token, {}, tr("Portus requires a standalone audiobook."));
         return;
     }
 
@@ -390,7 +390,7 @@ void AudiobookTorrents::start(const QString& token, const QVariantMap& work, con
         + (work.value("unified").toBool() ? author.section(QLatin1Char(','), 0, 0).section(QLatin1Char(' '), -1) : author), 30);
     if (m_handle.isEmpty()) {
         cancel(token);
-        emit searchFinished(token, {}, tr("No Tankorent audiobook indexers are enabled."));
+        emit searchFinished(token, {}, tr("No Portus audiobook indexers are enabled."));
     }
 }
 
@@ -427,9 +427,9 @@ void AudiobookTorrents::onSearchDone(const QString& handle)
     const auto rows = buildRows(m_work, m_pairKey, m_accum);
     QString error;
     if (!m_receivedResults)
-        error = tr("Tankorent search is unavailable.");
+        error = tr("Portus search is unavailable.");
     else if (rows.isEmpty() && m_indexerFailed)
-        error = tr("Some Tankorent audiobook sources could not be reached.");
+        error = tr("Some Portus audiobook sources could not be reached.");
     m_handle.clear();
     cancel(token);
     emit searchFinished(token, rows, error);

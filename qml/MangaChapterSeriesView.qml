@@ -14,7 +14,7 @@ Item {
 
     property Item backdrop
     property string seriesId: ""              // canonical Colosseum identity (mal:N)
-    property string sourceSeriesId: ""        // Tankoyomi provider identity
+    property string sourceSeriesId: ""        // Folio provider identity
     property string publicationLabel: "Manga"
     property string seriesTitle: ""
     property string banner: ""
@@ -52,10 +52,10 @@ Item {
     property string errorText: ""
     property bool sourceEnabled: true
     property var tankoyomiEntry: null
-    readonly property string sourcePrompt: !tankoyomiEntry ? qsTr("Download the Tankoyomi extension to read here")
-        : !tankoyomiEntry.enabled ? qsTr("Enable Tankoyomi to read here")
-        : vaultFilesAvailable ? qsTr("Enable Weeb Central in Tankoyomi to read here")
-        : qsTr("Enable a source in Tankoyomi to read here")
+    readonly property string sourcePrompt: !tankoyomiEntry ? qsTr("Download the Folio extension to read here")
+        : !tankoyomiEntry.enabled ? qsTr("Enable Folio to read here")
+        : vaultFilesAvailable ? qsTr("Enable Weeb Central in Folio to read here")
+        : qsTr("Enable a source in Folio to read here")
     property bool vaultFilesAvailable: false
     signal vaultFilesRequested()
     property bool allowTankobanMode: true

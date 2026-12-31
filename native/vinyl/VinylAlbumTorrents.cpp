@@ -53,7 +53,7 @@ VinylAlbumTorrents::VinylAlbumTorrents(TankorentSearchService *search, TorrentEn
         if (!m_searches.contains(handle)) return;
         const auto state = m_searches.take(handle);
         emit searchFinished(handle, !state.answered && state.failed
-            ? tr("Tankorent sources could not be reached. Try again.") : QString());
+            ? tr("Portus sources could not be reached. Try again.") : QString());
     }, Qt::QueuedConnection);
     connect(engine, &TorrentEngine::torrentProgress, this,
             [this](const QString &hash, float progress, int dlSpeed, int, int, int) { onProgress(hash, progress, dlSpeed); },

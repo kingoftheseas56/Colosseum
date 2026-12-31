@@ -96,7 +96,7 @@ void TankorentSiteSync::sync(const QUrl &manifestUrl, bool force)
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->read(kMaxPayloadBytes + 1);
         if (reply->error() != QNetworkReply::NoError || status != 200 || body.size() > kMaxPayloadBytes) {
-            const QString why = QStringLiteral("Tankorent site files could not be fetched (%1)")
+            const QString why = QStringLiteral("Portus site files could not be fetched (%1)")
                                     .arg(status ? QString::number(status) : reply->errorString());
             qWarning().noquote() << "[tankorent]" << why;
             emit syncFailed(why);

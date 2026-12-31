@@ -668,7 +668,7 @@ void MangaNyaaSource::startSearch(const QString& vid, const SeriesSnapshot& seri
         return;
     const auto site = installedSite();
     if (!site) {
-        emit searchFailed(vid, QStringLiteral("Nyaa search needs the Tankorent add-on"));
+        emit searchFailed(vid, QStringLiteral("Nyaa search needs the Portus add-on"));
         return;
     }
     // Arc 18 M2: the query family is planned by MangaTorrentDiscovery —

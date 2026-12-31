@@ -125,7 +125,7 @@ TestCase {
         compare(visual(page, "audiobookSourcesStatus_abb").text, "No matches found")
         compare(visual(page, "audiobookSourcesStatus_tankorent").text, "Source unavailable")
         const extensions = visual(page, "audiobookSourcesExtensions")
-        compare(extensions.text, "Configure Tankorent")
+        compare(extensions.text, "Configure Portus")
         let extensionsOpened = 0
         page.extensionsRequested.connect(() => ++extensionsOpened)
         mouseClick(extensions)

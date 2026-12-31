@@ -84,40 +84,40 @@ bool TankoyomiAddonStore::verifyEnvelope(const QByteArray &envelope, const QStri
     if (addon) *addon = {};
     const QString host = hostFor(providerId);
     if (host.isEmpty() || envelope.size() > kEnvelopeLimit || !utf8(envelope))
-        return reject(error, QStringLiteral("Invalid Tankoyomi addon envelope"));
+        return reject(error, QStringLiteral("Invalid Folio addon envelope"));
     const auto root = QJsonDocument::fromJson(envelope).object();
     if (root.value(QStringLiteral("formatVersion")) != QJsonValue(1)
         || root.value(QStringLiteral("keyId")) != QLatin1String("tankoyomi-addon-2026-10"))
-        return reject(error, QStringLiteral("Unsupported Tankoyomi addon signature format"));
+        return reject(error, QStringLiteral("Unsupported Folio addon signature format"));
     QByteArray payload, signature;
     if (!decodeBase64(root.value(QStringLiteral("payload")), &payload)
         || !decodeBase64(root.value(QStringLiteral("signature")), &signature))
-        return reject(error, QStringLiteral("Invalid Tankoyomi addon encoding"));
+        return reject(error, QStringLiteral("Invalid Folio addon encoding"));
     QString trustError;
     if (!Colosseum::Update::verifyEd25519Raw(QByteArray(kDomain) + payload, signature, publicKey, &trustError))
-        return reject(error, QStringLiteral("Tankoyomi addon signature verification failed"));
-    if (!utf8(payload)) return reject(error, QStringLiteral("Invalid Tankoyomi addon payload encoding"));
+        return reject(error, QStringLiteral("Folio addon signature verification failed"));
+    if (!utf8(payload)) return reject(error, QStringLiteral("Invalid Folio addon payload encoding"));
     const auto data = QJsonDocument::fromJson(payload).object();
     if (data.value(QStringLiteral("contractVersion")) != QJsonValue(1)
         || data.value(QStringLiteral("addonId")) != QLatin1String("colosseum.well.tankoyomi")
         || data.value(QStringLiteral("language")) != QLatin1String("es")
         || data.value(QStringLiteral("providerId")) != providerId)
-        return reject(error, QStringLiteral("Tankoyomi addon identity mismatch"));
+        return reject(error, QStringLiteral("Folio addon identity mismatch"));
     const auto hosts = data.value(QStringLiteral("allowedHosts")).toArray();
     if (hosts.size() != 1 || hosts.at(0) != host)
-        return reject(error, QStringLiteral("Tankoyomi addon host permissions rejected"));
+        return reject(error, QStringLiteral("Folio addon host permissions rejected"));
     const QJsonValue revisionValue = data.value(QStringLiteral("revision"));
     const double revision = revisionValue.toDouble();
     if (!revisionValue.isDouble() || !std::isfinite(revision) || revision < 1
         || revision > 9007199254740991.0 || std::floor(revision) != revision)
-        return reject(error, QStringLiteral("Invalid Tankoyomi addon revision"));
+        return reject(error, QStringLiteral("Invalid Folio addon revision"));
     QByteArray script;
     if (!decodeBase64(data.value(QStringLiteral("scriptBase64")), &script)
         || script.isEmpty() || script.size() > kScriptLimit || !utf8(script))
-        return reject(error, QStringLiteral("Invalid Tankoyomi addon script"));
+        return reject(error, QStringLiteral("Invalid Folio addon script"));
     const QString hash = QString::fromLatin1(QCryptographicHash::hash(script, QCryptographicHash::Sha256).toHex());
     if (data.value(QStringLiteral("scriptSha256")) != hash)
-        return reject(error, QStringLiteral("Tankoyomi addon script digest mismatch"));
+        return reject(error, QStringLiteral("Folio addon script digest mismatch"));
     if (addon) *addon = {script, {host}, static_cast<qint64>(revision)};
     return true;
 }
@@ -125,7 +125,7 @@ bool TankoyomiAddonStore::verifyEnvelope(const QByteArray &envelope, const QStri
 void TankoyomiAddonStore::load(const QString &providerId, Completion completion)
 {
     if (hostFor(providerId).isEmpty() || !validBase(m_workerBase) || !m_network) {
-        QTimer::singleShot(0, this, [completion] { completion({}, {}, QStringLiteral("Invalid Tankoyomi addon delivery configuration")); });
+        QTimer::singleShot(0, this, [completion] { completion({}, {}, QStringLiteral("Invalid Folio addon delivery configuration")); });
         return;
     }
     const QString path = QDir(m_cacheRoot).filePath(providerId + QStringLiteral(".json"));
@@ -152,12 +152,12 @@ void TankoyomiAddonStore::load(const QString &providerId, Completion completion)
             && bytes->size() <= kEnvelopeLimit;
         reply->deleteLater();
         VerifiedAddon fresh;
-        QString error = QStringLiteral("Tankoyomi signed addon update unavailable");
+        QString error = QStringLiteral("Folio signed addon update unavailable");
         bool verified = transportOk && verifyEnvelope(*bytes, providerId, m_publicKey, &fresh, &error);
         if (verified && haveCache && (fresh.revision < cached.revision
             || (fresh.revision == cached.revision && fresh.script != cached.script))) {
             verified = false;
-            error = QStringLiteral("Tankoyomi addon revision rollback or collision rejected");
+            error = QStringLiteral("Folio addon revision rollback or collision rejected");
         }
         if (!verified) {
             if (haveCache) {
@@ -169,7 +169,7 @@ void TankoyomiAddonStore::load(const QString &providerId, Completion completion)
         QDir().mkpath(m_cacheRoot);
         QSaveFile output(path);
         if (!output.open(QIODevice::WriteOnly) || output.write(*bytes) != bytes->size() || !output.commit()) {
-            completion({}, {}, QStringLiteral("Tankoyomi verified addon cache write failed"));
+            completion({}, {}, QStringLiteral("Folio verified addon cache write failed"));
             return;
         }
         qInfo() << "[tankoyomi] verified signed device addon loaded" << providerId << fresh.revision;

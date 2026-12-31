@@ -424,13 +424,13 @@ Item {
                 tileName: "Grand Database"; extensionId: ""; icon: "../assets/addon-logos/colosseum-grand-database.png"; tileKind: "database"; downloadable: false
             }
             ListElement {
-                tileName: "Tankoyomi"; extensionId: "colosseum.well.tankoyomi"; icon: "../assets/addon-logos/tankoyomi.png"; tileKind: "tankoyomi"; downloadable: true
+                tileName: "Folio"; extensionId: "colosseum.well.tankoyomi"; icon: "../assets/addon-logos/folio.svg"; tileKind: "tankoyomi"; downloadable: true
             }
             ListElement {
-                tileName: "Tankoyomi Comics"; extensionId: "colosseum.well.tankoyomi-comics"; icon: "../assets/addon-logos/tankoyomi-comics.svg"; tileKind: "tankoyomi"; downloadable: true
+                tileName: "Mosaic"; extensionId: "colosseum.well.tankoyomi-comics"; icon: "../assets/addon-logos/mosaic.svg"; tileKind: "tankoyomi"; downloadable: true
             }
             ListElement {
-                tileName: "Tankorent"; extensionId: "colosseum.well.indexers"; icon: "../assets/addon-logos/tankorent.png"; tileKind: "tankorent"; downloadable: true
+                tileName: "Portus"; extensionId: "colosseum.well.indexers"; icon: "../assets/addon-logos/portus.svg"; tileKind: "tankorent"; downloadable: true
             }
         }
 

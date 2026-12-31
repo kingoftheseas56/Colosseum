@@ -78,7 +78,7 @@ inline void bind(MangaDownloader *downloads, ComicDownloader *comics,
             break;
         }
         QTimer::singleShot(0, scope, [=] {
-            if (providers.isEmpty()) { done({}, QObject::tr("Enable Tankoyomi Comics to read issues.")); return; }
+            if (providers.isEmpty()) { done({}, QObject::tr("Enable Mosaic to read issues.")); return; }
             resolve(scope, nam, issue, providers, done);
         });
     });

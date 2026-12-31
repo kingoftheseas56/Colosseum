@@ -307,7 +307,7 @@ void testManualRows()
         const auto request = offer.value("request").toMap();
         const auto infoHash = request.value("infoHash").toString();
         hashes.append(infoHash);
-        require(offer.value("sourceLabel") == "Tankorent" && offer.value("unresolved").toBool()
+        require(offer.value("sourceLabel") == "Portus" && offer.value("unresolved").toBool()
                 && !offer.value("recommended").toBool(),
                 "Tankorent listing facts are for manual selection");
         require(request.value("sourceKind") == "tankorent" && request.value("workId") == "the-time-machine"

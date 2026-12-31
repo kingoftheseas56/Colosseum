@@ -512,7 +512,7 @@ Item {
         sheet.sourceQuery = query;
         sheet.queryHandle = sheet.querySource.startSearch(sheet.subType, query);
         if (!sheet.queryHandle) {
-            sheet.queryError = qsTr("No search source is enabled. Check Tankorent in Extensions.");
+            sheet.queryError = qsTr("No search source is enabled. Check Portus in Extensions.");
             sheet.loading = false;
         }
     }

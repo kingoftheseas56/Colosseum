@@ -66,7 +66,7 @@ void TankorentSiteIndexer::search(const QString &query, int limit, const QString
     if (!m_nam || m_reply || query.trimmed().isEmpty() || query.size() > kMaxQueryLength) {
         QTimer::singleShot(0, this, [this] {
             if (!m_cancelled)
-                emit searchError(QStringLiteral("Tankorent search could not start"));
+                emit searchError(QStringLiteral("Portus search could not start"));
         });
         return;
     }

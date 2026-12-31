@@ -130,7 +130,7 @@ Flickable {
     readonly property bool canQueueAlbum: queueActionsEnabled
         && typeof pageData.enqueueAlbum === "function"
     // Another edition can always be added: Your copies shows what is already here.
-    readonly property string tankorentLabel: qsTr("Find lossless releases on Tankorent")
+    readonly property string tankorentLabel: qsTr("Find lossless releases on Portus")
     component AlbumButton: KeyboardAction {
         property bool primary: false
         height: 42
@@ -324,7 +324,7 @@ Flickable {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 20; height: 20
                     fillMode: Image.PreserveAspectFit
-                    source: "../../assets/addon-logos/tankorent.png"
+                    source: "../../assets/addon-logos/portus.svg"
                 }
                 Text {
                     id: sourceLabel

@@ -323,15 +323,15 @@ void TankorentWorkerIndexer::search(const QString &query, int limit,
 {
     m_cancelled = false;
     if (!supportsSource(m_sourceId)) {
-        QTimer::singleShot(0, this, [this] { emit searchError(QStringLiteral("Unsupported Tankorent source")); });
+        QTimer::singleShot(0, this, [this] { emit searchError(QStringLiteral("Unsupported Portus source")); });
         return;
     }
     if (!m_nam) {
-        QTimer::singleShot(0, this, [this] { emit searchError(QStringLiteral("Tankorent network manager is unavailable")); });
+        QTimer::singleShot(0, this, [this] { emit searchError(QStringLiteral("Portus network manager is unavailable")); });
         return;
     }
     if (m_reply) {
-        QTimer::singleShot(0, this, [this] { emit searchError(QStringLiteral("Tankorent search is already active")); });
+        QTimer::singleShot(0, this, [this] { emit searchError(QStringLiteral("Portus search is already active")); });
         return;
     }
     if (query.trimmed().isEmpty() || query.size() > kMaxQueryLength
@@ -339,7 +339,7 @@ void TankorentWorkerIndexer::search(const QString &query, int limit,
         || hasControlCharacters(query) || hasControlCharacters(categoryId)) {
         QTimer::singleShot(0, this, [this] {
             if (!m_cancelled)
-                emit searchError(QStringLiteral("Tankorent search fields are invalid or exceed their size limits"));
+                emit searchError(QStringLiteral("Portus search fields are invalid or exceed their size limits"));
         });
         return;
     }
@@ -400,17 +400,17 @@ void TankorentWorkerIndexer::onReplyFinished(QNetworkReply *reply)
     if (m_reply != reply || m_cancelled)
         return;
     if (m_timedOut) {
-        finishError(reply, QStringLiteral("Tankorent search exceeded the 25 second deadline"));
+        finishError(reply, QStringLiteral("Portus search exceeded the 25 second deadline"));
         return;
     }
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (m_responseTooLarge) {
-        finishError(reply, QStringLiteral("Tankorent response exceeds the 1 MiB limit"));
+        finishError(reply, QStringLiteral("Portus response exceeds the 1 MiB limit"));
         return;
     }
     if (status >= 300 && status < 400) {
-        finishError(reply, QStringLiteral("Tankorent redirects are not followed (HTTP %1)").arg(status));
+        finishError(reply, QStringLiteral("Portus redirects are not followed (HTTP %1)").arg(status));
         return;
     }
 
@@ -420,13 +420,13 @@ void TankorentWorkerIndexer::onReplyFinished(QNetworkReply *reply)
         const QString detail = parseError.error == QJsonParseError::NoError
             ? QStringLiteral("response is not a JSON object")
             : QStringLiteral("invalid JSON response");
-        finishError(reply, QStringLiteral("Tankorent returned an %1").arg(detail));
+        finishError(reply, QStringLiteral("Portus returned an %1").arg(detail));
         return;
     }
     const QJsonObject object = document.object();
     if (!readContractVersion(object)
         || object.value(QStringLiteral("sourceId")).toString() != m_sourceId) {
-        finishError(reply, QStringLiteral("Tankorent response contract version or source id is invalid"));
+        finishError(reply, QStringLiteral("Portus response contract version or source id is invalid"));
         return;
     }
 
@@ -435,26 +435,26 @@ void TankorentWorkerIndexer::onReplyFinished(QNetworkReply *reply)
         QString healthText;
         if (!readString(object, QStringLiteral("error"), error,
                         kMaxRemoteErrorLength, true, false)) {
-            finishError(reply, QStringLiteral("Tankorent error response schema is invalid"));
+            finishError(reply, QStringLiteral("Portus error response schema is invalid"));
             return;
         }
         const QJsonValue healthValue = object.value(QStringLiteral("health"));
         IndexerHealth healthOverride = IndexerHealth::Unknown;
         if (!healthValue.isUndefined() && !healthValue.isNull()) {
             if (!healthValue.isString()) {
-                finishError(reply, QStringLiteral("Tankorent error health schema is invalid"));
+                finishError(reply, QStringLiteral("Portus error health schema is invalid"));
                 return;
             }
             healthText = healthValue.toString();
             healthOverride = healthFromString(healthText);
             if (healthOverride == IndexerHealth::Unknown) {
-                finishError(reply, QStringLiteral("Tankorent error health value is invalid"));
+                finishError(reply, QStringLiteral("Portus error health value is invalid"));
                 return;
             }
         }
         const QString cleanError = safeRemoteError(error);
         finishError(reply,
-                    QStringLiteral("Tankorent search failed (HTTP %1): %2")
+                    QStringLiteral("Portus search failed (HTTP %1): %2")
                         .arg(status).arg(cleanError.isEmpty() ? QStringLiteral("remote error") : cleanError),
                     healthOverride);
         return;
@@ -466,25 +466,25 @@ void TankorentWorkerIndexer::onReplyFinished(QNetworkReply *reply)
     }
     const QJsonValue resultValue = object.value(QStringLiteral("result"));
     if (!resultValue.isArray()) {
-        finishError(reply, QStringLiteral("Tankorent success response has no result array"));
+        finishError(reply, QStringLiteral("Portus success response has no result array"));
         return;
     }
 
     const QJsonArray rows = resultValue.toArray();
     if (rows.size() > m_requestedLimit) {
-        finishError(reply, QStringLiteral("Tankorent returned more results than requested"));
+        finishError(reply, QStringLiteral("Portus returned more results than requested"));
         return;
     }
     QList<TorrentResult> results;
     results.reserve(rows.size());
     for (const QJsonValue &rowValue : rows) {
         if (!rowValue.isObject()) {
-            finishError(reply, QStringLiteral("Tankorent result row is not an object"));
+            finishError(reply, QStringLiteral("Portus result row is not an object"));
             return;
         }
         TorrentResult result;
         if (!parseResult(rowValue.toObject(), m_sourceId, displayName(), result)) {
-            finishError(reply, QStringLiteral("Tankorent result row failed validation"));
+            finishError(reply, QStringLiteral("Portus result row failed validation"));
             return;
         }
         results.append(result);

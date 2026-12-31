@@ -146,15 +146,15 @@ function fetchAll(done) {
 function essentialsPreview(all) {
     return [
         Object.assign({}, withTorrentio(all).find(isTorrentio), { description: "Movie, show and anime streams" }),
-        bundled("colosseum.well.tankoyomi", "tankoyomi", "Tankoyomi", "tankoyomi.png",
+        bundled("colosseum.well.tankoyomi", "tankoyomi", "Folio", "folio.svg",
                 "https://colosseum-tankoyomi.colosseum-watchparty-relay.workers.dev/manifest.json",
                 "Manga chapter sources", true),
-        bundled("colosseum.well.tankoyomi-comics", "tankoyomi-comics", "Tankoyomi Comics",
-                "tankoyomi-comics.svg", "colosseum://well/tankoyomi-comics",
-                "Read live or download issues from ReadComicsOnline, ReadFreeComicsOnline and XoxoComic", false),
+        bundled("colosseum.well.tankoyomi-comics", "tankoyomi-comics", "Mosaic",
+                "mosaic.svg", "colosseum://well/tankoyomi-comics",
+                "Read comic issues online or download them", false),
         bundled("org.stremio.opensubtitlesv3", "opensubtitles", "OpenSubtitles v3",
                 "opensubtitles.png", "https://opensubtitles-v3.strem.io/manifest.json", "Subtitles"),
-        bundled("colosseum.well.indexers", "tankorent", "Tankorent", "tankorent.png",
+        bundled("colosseum.well.indexers", "tankorent", "Portus", "portus.svg",
                 "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/manifest.json",
                 "Manga, comics, books and audiobooks including AudioBookBay and LibGen", true)
     ]
@@ -166,7 +166,7 @@ function vinylResolver(url) {
 }
 
 function turntable() {
-    return Object.assign(bundled("colosseum.catalogue.turntable", "turntable", "Turntable", "",
+    return Object.assign(bundled("colosseum.catalogue.turntable", "turntable", "Cithara", "cithara.svg",
         "colosseum://catalogue/turntable", qsTr("Vinyl catalogue, lyrics and music metadata")),
         { builtIn: true, required: true })
 }

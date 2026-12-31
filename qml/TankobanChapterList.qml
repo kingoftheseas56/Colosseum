@@ -22,7 +22,7 @@ Item {
     readonly property bool tvKeyboard: root.Window.window?.televisionMode === true
 
     property string seriesId: ""              // canonical Colosseum identity (mal:N)
-    property string sourceSeriesId: ""        // Tankoyomi provider identity
+    property string sourceSeriesId: ""        // Folio provider identity
     property string seriesTitle: ""
     property var chapters: []
     property var downloader: (typeof Downloads !== "undefined") ? Downloads : null
@@ -681,7 +681,7 @@ Item {
                         Text {
                             id: extensionsLabel
                             anchors.centerIn: parent
-                            text: qsTr("Set up Tankoyomi")
+                            text: qsTr("Set up Folio")
                             color: theme.ink
                             font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
                         }

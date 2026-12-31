@@ -13,12 +13,12 @@ const check = (ok, message) => {
 };
 
 check(manifest.behaviorHints?.configurable === true,
-  'Tankoyomi advertises an in-app configuration surface');
+  'Folio advertises an in-app configuration surface');
 // The global house-defaults generation is owned by tst_extensions_first_run,
-// not by Tankoyomi; later unrelated migrations may advance it freely.
-check(store.includes('manifest("colosseum.well.tankoyomi", "Tankoyomi"')
+// not by Folio; later unrelated migrations may advance it freely.
+check(store.includes('manifest("colosseum.well.tankoyomi", "Folio"')
       && store.includes('{}, true));'),
-  'the seeded Tankoyomi row carries configurable metadata');
+  'the seeded Folio row carries configurable metadata');
 check(/if \(onlyMissing\s*&& m_items\.at\(at\)\.value\(QStringLiteral\("manifest"\)\)\.toMap\(\) != m\)/s.test(store),
   'house metadata refresh preserves the existing installed row and enabled state');
 
@@ -61,15 +61,16 @@ check(extensions.includes('configuringExtensionId'),
   'the Store owns configuration subpage state');
 check(extensions.includes('colosseum.well.tankoyomi')
       && extensions.includes('TankoyomiConfigurationPage'),
-  'the Store routes Tankoyomi into the native subpage');
+  'the Store routes Folio into the native subpage');
 check(extensions.includes('function openConfiguration'),
   'the Store exposes a testable configuration route');
-check(/onConfigureRequested:[\s\S]{0,80}root\.openConfiguration\(id\)/.test(extensions)
+check(extensions.includes('onConfigureRequested: root.configureEssential(addon)')
+      && /function configureEssential\(addon\)\s*\{\s*if \(addon\.id === "colosseum\.well\.tankoyomi"[^{]*\{\s*root\.openConfiguration\(addon\.id\)/.test(extensions)
       && hero.includes('colosseum.well.tankoyomi') && hero.includes('configureRequested('),
-  'the House Tankoyomi tile opens the in-app settings page');
-check(page.includes('../assets/addon-logos/tankoyomi.png')
+  'the Folio card routes its configure action to the native settings page');
+check(page.includes('../assets/addon-logos/folio.svg')
       && page.includes('asynchronous: true') && page.includes('cache: true'),
-  'configuration header uses the real bundled Tankoyomi logo');
+  'configuration header uses the real bundled Folio logo');
 check(page.includes('root.width < 1050') && page.includes('languagePanel.height + 18'),
   'configuration switches to a stacked layout below the desktop breakpoint');
 check(extensions.includes('function requestEscape')
@@ -78,4 +79,4 @@ check(extensions.includes('function requestEscape')
   'Escape backs out of nested configuration before closing Extensions');
 
 if (failures) process.exit(1);
-console.log('\nPASS — Tankoyomi configuration page contract');
+console.log('\nPASS — Folio configuration page contract');

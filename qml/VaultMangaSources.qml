@@ -163,7 +163,7 @@ Item {
             VaultLibraryButton {
                 Layout.fillWidth: true
                 text: sources.hasDownload(picker.chapterId) ? qsTr("Read downloaded chapter")
-                    : sources.onlineEnabled ? qsTr("Read from Weeb Central") : qsTr("Set up Tankoyomi")
+                    : sources.onlineEnabled ? qsTr("Read from Weeb Central") : qsTr("Set up Folio")
                 onClicked: {
                     picker.close()
                     sources.readOnline(picker.chapterId, picker.chapterLabel)

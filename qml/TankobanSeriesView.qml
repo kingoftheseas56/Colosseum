@@ -500,7 +500,7 @@ Item {
             page.chapterSourceSeriesId = ""
             page.chaptersModel = []
             page.chaptersLoading = false
-            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
+            page.chaptersError = qsTr("Folio is needed to load online chapters.")
             return
         }
         if (!page._chapterLanguageAvailable(page.selectedChapterLanguage)) {
@@ -548,7 +548,7 @@ Item {
             page._loadChapterCatalogue(true)
         } else {
             page.chaptersLoading = false
-            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
+            page.chaptersError = qsTr("Folio is needed to load online chapters.")
         }
     }
 
@@ -1032,7 +1032,7 @@ Item {
             page.chapterSourceSeriesId = ""
             page.chaptersModel = []
             page.chaptersLoading = false
-            page.chaptersError = String(message || "Unable to load chapters from Tankoyomi.")
+            page.chaptersError = String(message || "Unable to load chapters from Folio.")
         }
     }
 

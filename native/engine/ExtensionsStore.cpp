@@ -60,6 +60,31 @@ QStringList stringListValue(const QVariant &value)
     return result;
 }
 
+// Cached profiles and older remote manifests can still supply the old branding.
+// Keep transport, configuration and identity intact. AddonLogo resolves local art by ID.
+void applyNativeBrand(const QString &id, QVariantMap &manifest)
+{
+    QString name;
+    if (id == QLatin1String(kTankorentId))
+        name = QStringLiteral("Portus");
+    else if (id == QLatin1String("colosseum.well.tankoyomi"))
+        name = QStringLiteral("Folio");
+    else if (id == QLatin1String("colosseum.well.tankoyomi-comics"))
+        name = QStringLiteral("Mosaic");
+    else
+        return;
+
+    manifest.insert(QStringLiteral("name"), name);
+    manifest.remove(QStringLiteral("logo"));
+    if (manifest.contains(QStringLiteral("description"))) {
+        QString description = manifest.value(QStringLiteral("description")).toString();
+        description.replace(QStringLiteral("Tankoyomi Comics"), QStringLiteral("Mosaic"));
+        description.replace(QStringLiteral("Tankoyomi"), QStringLiteral("Folio"));
+        description.replace(QStringLiteral("Tankorent"), QStringLiteral("Portus"));
+        manifest.insert(QStringLiteral("description"), description);
+    }
+}
+
 QVariantMap tankorentManifest(QVariantMap manifest)
 {
     QStringList types = stringListValue(manifest.value(QStringLiteral("types")));
@@ -107,7 +132,8 @@ QString transportIdentity(const QString &transportUrl)
 //    removed from the app, so the row is pulled from every installed profile.
 // Bump this whenever a house row is added, retired, OR its manifest copy changes —
 // the migration re-runs once and now refreshes existing rows as well as adding new ones.
-constexpr int kHouseDefaultsVersion = 25;
+// 26 refreshes only the names and artwork of installed native extensions.
+constexpr int kHouseDefaultsVersion = 26;
 }
 
 ExtensionsStore::ExtensionsStore(QNetworkAccessManager* nam, QObject* parent)
@@ -729,7 +755,7 @@ bool ExtensionsStore::appendHouseDefaults(bool onlyMissing)
     // This order gives Tankoban 1-4 and Biblio 1-3 exactly as the design's roster says,
     // with the one shared Torrent Indexers row landing 4th in Tankoban and 2nd in Biblio.
     add("colosseum.well.tankoyomi", "https://colosseum-tankoyomi.colosseum-watchparty-relay.workers.dev/manifest.json", false,
-        manifest("colosseum.well.tankoyomi", "Tankoyomi",
+        manifest("colosseum.well.tankoyomi", "Folio",
                   "Language-aware chapter sources for Tankoban Chapter Mode.",
                   { QStringLiteral("stream") }, { QStringLiteral("manga") }, {}, true),
         /*installByDefault=*/false);
@@ -745,7 +771,7 @@ bool ExtensionsStore::appendHouseDefaults(bool onlyMissing)
     // bump: existing installations and their choices need no migration.
     if (indexOfId(QStringLiteral("colosseum.well.indexers")) >= 0)
         add("colosseum.well.indexers", "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/manifest.json", false,
-            manifest("colosseum.well.indexers", "Tankorent", "",
+            manifest("colosseum.well.indexers", "Portus", "",
                      { QStringLiteral("stream") },
                      { QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("audiobook"),
                        QStringLiteral("manga") },
@@ -889,10 +915,10 @@ void ExtensionsStore::migrateDefaults()
     }
 
     for (QVariantMap& row : m_items) {
-        if (row.value(QStringLiteral("id")).toString() != QLatin1String(kTankorentId))
-            continue;
+        const QString id = row.value(QStringLiteral("id")).toString();
         const QVariantMap original = row.value(QStringLiteral("manifest")).toMap();
-        const QVariantMap updated = tankorentManifest(original);
+        QVariantMap updated = id == QLatin1String(kTankorentId) ? tankorentManifest(original) : original;
+        applyNativeBrand(id, updated);
         if (updated != original) {
             row.insert(QStringLiteral("manifest"), updated);
             changed = true;
@@ -1051,7 +1077,7 @@ QList<QVariantMap> ExtensionsStore::vinylPackages() const
     };
     QList<QVariantMap> rows{
         makeRow(QString::fromLatin1(TurntableId), QStringLiteral("colosseum://catalogue/turntable"),
-                QStringLiteral("Turntable"), tr("Vinyl catalogue, lyrics and music metadata."), {}, true)};
+                QStringLiteral("Cithara"), tr("Vinyl catalogue, lyrics and music metadata."), {}, true)};
     const QString version = m_vinylResolverVersion();
     if (!version.isEmpty())
         rows.append(makeRow(QString::fromLatin1(VinylResolverId), m_vinylResolverUrl,
@@ -1384,6 +1410,8 @@ QVariantMap ExtensionsStore::slimManifest(const QJsonObject& m)
         if (!hints.isEmpty())
             out.insert(QStringLiteral("behaviorHints"), hints);
     }
+    if (!out.value(QStringLiteral("name")).toString().isEmpty())
+        applyNativeBrand(out.value(QStringLiteral("id")).toString(), out);
     return out;
 }
 
@@ -1479,7 +1507,7 @@ void ExtensionsStore::preview(const QString& rawUrl)
     if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0
         || url.compare(QStringLiteral("colosseum://well/audiobookbay"), Qt::CaseInsensitive) == 0
         || url.compare(QStringLiteral("colosseum://well/libgen"), Qt::CaseInsensitive) == 0) {
-        emit previewFailed(url, tr("This source is configured in Tankorent."));
+        emit previewFailed(url, tr("This source is configured in Portus."));
         return;
     }
     if (url == m_vinylResolverUrl && m_installVinylResolver) {
@@ -1509,7 +1537,7 @@ void ExtensionsStore::install(const QString& rawUrl)
     if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0
         || url.compare(QStringLiteral("colosseum://well/audiobookbay"), Qt::CaseInsensitive) == 0
         || url.compare(QStringLiteral("colosseum://well/libgen"), Qt::CaseInsensitive) == 0) {
-        emit installFailed(url, tr("This source is configured in Tankorent."));
+        emit installFailed(url, tr("This source is configured in Portus."));
         return;
     }
     if (url == m_vinylResolverUrl && m_installVinylResolver) {
@@ -1541,7 +1569,7 @@ void ExtensionsStore::finishInstall(const QString& transportUrl, const QVariantM
     const QString id = slim.value(QStringLiteral("id")).toString();
     if (id == QLatin1String(kLegacyNyaaId) || id == QStringLiteral("colosseum.well.audiobookbay")
         || id == QStringLiteral("colosseum.well.libgen")) {
-        emit installFailed(transportUrl, tr("This source is configured in Tankorent."));
+        emit installFailed(transportUrl, tr("This source is configured in Portus."));
         return;
     }
     if (id == QLatin1String(VinylResolverId) || id == QLatin1String(TurntableId)) {

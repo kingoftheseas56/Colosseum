@@ -1,6 +1,6 @@
 {
   "id": "colosseum.well.tankoyomi-comics",
-  "name": "Tankoyomi Comics",
+  "name": "Mosaic",
   "version": "1.1.0",
   "description": "Read live or download individual comic issues. Try ReadComicsOnline, ReadFreeComicsOnline and XoxoComic in order.",
   "resources": ["stream"],

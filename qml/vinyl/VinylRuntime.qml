@@ -353,7 +353,7 @@ Item {
         if (!albumSources.item) return;
         albumSourcesEditionId = editionId;
         albumSources.item.show("music", "", title, {title: title, metaLine: artist}, "download", {
-            provider: "Tankorent", text: artist + " " + title,
+            provider: "Portus", text: artist + " " + title,
             fallback: base && base !== title ? artist + " " + base : ""
         });
         // A touch or click returns to the album without drawing a keyboard ring.

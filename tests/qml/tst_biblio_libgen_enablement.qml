@@ -370,7 +370,7 @@ TestCase {
             BiblioApi.search = search
         }
     }
-    // LibGen is a Tankorent site with its own switch (sites/libgen.json).
+    // LibGen is a Portus site with its own switch (sites/libgen.json).
     function enable(value) {
         extensions.tankorentLibgenSelected = value
         extensions.setRows([{ id: "colosseum.well.indexers", enabled: true }])
@@ -416,7 +416,7 @@ TestCase {
         item.parent = promptHost.contentItem
         item.readBook()
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "Tankorent")
+        compare(prompt.request.addon.name, "Portus")
         compare(searches, 0)
         verify(!item.pendingReadActive)
         prompt.confirm()
@@ -424,7 +424,7 @@ TestCase {
         tryCompare(item, "pendingReadActive", true)
         compare(searches, 1)
         callbacks[0]([edition()])
-        // Tankorent also brings book torrents; Read waits for that search first.
+        // Portus also brings book torrents; Read waits for that search first.
         torrents.resultsReady([])
         torrents.searchFinished()
         tryCompare(books, "downloads", 1)
@@ -443,15 +443,15 @@ TestCase {
         item.audioTorrentsRef = audioTorrent
         const status = findChild(item, "biblioTankorentStatus")
         verify(!!status)
-        for (const error of ["Some Tankorent audiobook sources could not be reached.",
-                             "Tankorent search is unavailable.",
-                             "No Tankorent audiobook indexers are enabled.", ""]) {
+        for (const error of ["Some Portus audiobook sources could not be reached.",
+                             "Portus search is unavailable.",
+                             "No Portus audiobook indexers are enabled.", ""]) {
             item.audioTorKey = ""
             item.loadAudiobookSources()
             verify(!!item.audioTorToken)
-            compare(status.text, "Searching Tankorent…")
+            compare(status.text, "Searching Portus…")
             audioTorrent.searchFinished(item.audioTorToken, [], error)
-            compare(status.text, error || "No matching Tankorent editions")
+            compare(status.text, error || "No matching Portus editions")
         }
     }
     SignalSpy { id: listenLive; signalName: "audiobookListenRequested" }
@@ -471,7 +471,7 @@ TestCase {
         item.abRows = [{slug:"abb",infoHash:abb,narrators:[]}]
         const live = [hash, pack, abb].map(wanted => {
             const at = item.filteredAudio.findIndex(row => row.infoHash === wanted)
-            const provider = wanted === abb ? "AudioBookBay" : "Tankorent"      // ebook rows share the index
+            const provider = wanted === abb ? "AudioBookBay" : "Portus"      // ebook rows share the index
             return findChild(findChild(item, "biblioSourceDownload_" + provider + "_" + at).parent, "sourceLive_" + at)
         })
         tryVerify(() => live[0].visible)
@@ -505,7 +505,7 @@ TestCase {
         compare(listenLive.count, 4)
         compare(audiobooks.downloads, before)
         const index = item.filteredAudio.findIndex(row => row.infoHash === hash)
-        const download = findChild(item, "biblioSourceDownload_Tankorent_" + index)
+        const download = findChild(item, "biblioSourceDownload_Portus_" + index)
         item.ensureBookItemVisible(download)
         wait(50)
         mouseClick(download, download.width / 2, download.height / 2)
@@ -539,7 +539,7 @@ TestCase {
         item.parent = promptHost.contentItem
         item.startAudiobookLookup()
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "Tankorent")
+        compare(prompt.request.addon.name, "Portus")
         compare(audioSearches, 0)
         prompt.confirm()
         extensions.complete("colosseum.well.indexers")
@@ -562,7 +562,7 @@ TestCase {
             mouseClick(button, button.width / 2, button.height / 2)
             verify(ebook.visible && torrents.visible && !audio.visible && !button.visible)
             compare(ebook.width, torrents.width)
-            compare(item.providerOptions.join(","), "all,LibGen,Tankorent")
+            compare(item.providerOptions.join(","), "all,LibGen,Portus")
             tryVerify(() => ebook.height > 0 && ebook.y + ebook.height <= torrents.y)
             findChild(item, "biblioSources_audio").clicked()
             compare(item.sourceMode, "audio")
@@ -714,7 +714,7 @@ TestCase {
         verify(action && action.visible)
         action.clicked()
         tryCompare(prompt, "opened", true)
-        compare(prompt.request.addon.name, "Tankorent")
+        compare(prompt.request.addon.name, "Portus")
         compare(torrents.searches, 0)
         prompt.confirm()
         extensions.complete("colosseum.well.indexers")

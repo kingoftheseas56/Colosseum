@@ -1337,7 +1337,7 @@ Item {
         parent: root
         anchors.centerIn: parent
         modal: true
-        title: qsTr("Tankorent")
+        title: qsTr("Portus")
         standardButtons: Dialog.Close
         onOpened: tankorentNyaaSwitch.forceActiveFocus()
         onClosed: root.restoreTvOpener(tankorentConfiguration.contentItem)

@@ -285,14 +285,14 @@ Item {
                                 width: configurationHeader.compact ? 42 : 58
                                 height: width
                                 Accessible.role: Accessible.Graphic
-                                Accessible.name: "Tankoyomi logo"
+                                Accessible.name: "Folio logo"
                                 Rectangle { anchors.fill: parent; radius: 14; color: Qt.rgba(1,1,1,0.06)
                                            border.width: 1; border.color: theme.edge }
                                 Image {
                                     objectName: "tankoyomiLogoImage"
                                     anchors.fill: parent
                                     anchors.margins: 7
-                                    source: "../assets/addon-logos/tankoyomi.png"
+                                    source: "../assets/addon-logos/folio.svg"
                                     fillMode: Image.PreserveAspectFit
                                     horizontalAlignment: Image.AlignHCenter
                                     verticalAlignment: Image.AlignVCenter
@@ -307,7 +307,7 @@ Item {
                             }
                             Text { id: tankoyomiTitle; objectName: "tankoyomiTitle"
                                    width: Math.max(0, brandRow.width - logoBox.width - brandRow.spacing)
-                                   text: "Tankoyomi"; color: theme.ink; anchors.verticalCenter: parent.verticalCenter
+                                   text: "Folio"; color: theme.ink; anchors.verticalCenter: parent.verticalCenter
                                    font.family: theme.display; font.pixelSize: configurationHeader.compact ? 32 : 48; font.letterSpacing: -1
                                    fontSizeMode: configurationHeader.compact ? Text.HorizontalFit : Text.FixedSize
                                    minimumPixelSize: configurationHeader.compact ? 20 : 0
@@ -316,7 +316,7 @@ Item {
                         Item { width: 1; height: 18 }
                         Rectangle { width: 34; height: 3; radius: 2; color: theme.gold }
                         Text { width: parent.width; topPadding: 15; wrapMode: Text.WordWrap
-                               text: "Configure chapter languages and the source order Tankoyomi uses inside Chapter Mode. Auto-pick follows the provider ladder from top to bottom and never crosses into another language."
+                               text: "Configure chapter languages and the source order Folio uses inside Chapter Mode. Auto-pick follows the provider ladder from top to bottom and never crosses into another language."
                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13 }
                     }
                 }
@@ -334,14 +334,14 @@ Item {
                     Row {
                         spacing: 12
                         anchors.right: parent.right
-                        Text { text: "Tankoyomi"; color: theme.ink; font.family: theme.ui; font.pixelSize: 15
+                        Text { text: "Folio"; color: theme.ink; font.family: theme.ui; font.pixelSize: 15
                                font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                         Item {
                             id: masterSwitch
                             objectName: "tankoyomiMasterSwitch"
                             width: 44; height: 24
                             Accessible.role: Accessible.CheckBox
-                            Accessible.name: "Enable Tankoyomi"
+                            Accessible.name: "Enable Folio"
                             Rectangle { anchors.fill: parent; radius: 12
                                 color: root.tankoyomiEnabled ? theme.gold : Qt.rgba(1,1,1,0.14)
                                 border.width: 1; border.color: root.tankoyomiEnabled ? theme.gold : theme.edge }
@@ -351,11 +351,11 @@ Item {
                                 Behavior on x { NumberAnimation { duration: 140 } } }
                             MouseArea { anchors.fill: parent; onClicked: root.setMasterEnabled(!root.tankoyomiEnabled) }
                             KeyboardAction { anchors.fill: parent; pointerEnabled: false; focusEnabled: true
-                                focusRadius: 12; accessibleName: root.tankoyomiEnabled ? "Disable Tankoyomi" : "Enable Tankoyomi"
+                                focusRadius: 12; accessibleName: root.tankoyomiEnabled ? "Disable Folio" : "Enable Folio"
                                 onTriggered: root.setMasterEnabled(!root.tankoyomiEnabled) }
                         }
                     }
-                    Text { text: root.tankoyomiEnabled ? "Language-aware manga chapter router" : "Tankoyomi is off"
+                    Text { text: root.tankoyomiEnabled ? "Language-aware manga chapter router" : "Folio is off"
                            color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                            horizontalAlignment: Text.AlignRight; width: parent.width }
                 }
@@ -410,9 +410,9 @@ Item {
                     width: parent.width
                     topPadding: 28
                     spacing: 14
-                    Text { text: "About Tankoyomi"; color: theme.ink; font.family: theme.display; font.pixelSize: 28 }
+                    Text { text: "About Folio"; color: theme.ink; font.family: theme.display; font.pixelSize: 28 }
                     Text { width: parent.width; wrapMode: Text.WordWrap
-                           text: "Tankoyomi is the language-aware chapter router used by Colosseum Chapter Mode. Its provider inventory comes from the bundled manifest, while your language, enablement, and priority choices are saved locally."
+                           text: "Folio is the language-aware chapter router used by Colosseum Chapter Mode. Its provider inventory comes from the bundled manifest, while your language, enablement, and priority choices are saved locally."
                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14 }
                     Text { width: parent.width; wrapMode: Text.WordWrap
                            text: "Auto-pick tries the highest enabled provider first, then continues down the selected language’s ladder. Unsupported languages never fall through to another language."
@@ -447,7 +447,7 @@ Item {
                         width: parent.width - 40
                         spacing: 0
                         Text { text: "Languages"; color: theme.ink; font.family: theme.display; font.pixelSize: 24 }
-                        Text { width: parent.width; wrapMode: Text.WordWrap; text: "Choose which chapter languages Tankoyomi can use."; topPadding: 6
+                        Text { width: parent.width; wrapMode: Text.WordWrap; text: "Choose which chapter languages Folio can use."; topPadding: 6
                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13 }
                         Item { width: 1; height: 12 }
                         Column {

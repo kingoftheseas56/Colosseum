@@ -89,7 +89,7 @@ Item {
             return
         }
         if (!issueDownloader || typeof issueDownloader.startComicIssue !== "function") {
-            issueMessage = qsTr("Tankoyomi Comics is unavailable in this build.")
+            issueMessage = qsTr("Mosaic is unavailable in this build.")
             return
         }
         if (live) {
@@ -390,7 +390,7 @@ Item {
         resumeRecord: page.resumeRec
         pendingId: page.pendingIssue || page.issueMessage ? page.messageId : ""
         pendingError: page.issueMessage
-        setupText: !chapterMode && !page.tankorentEnabled ? qsTr("Set up Tankorent") : ""
+        setupText: !chapterMode && !page.tankorentEnabled ? qsTr("Set up Portus") : ""
         titleNavigator: titleNav
         contentBottomInset: Math.max(page.contentBottomInset, titleNav.tvDockBottomInset)
         onSetupRequested: page.requestTankorent(page)

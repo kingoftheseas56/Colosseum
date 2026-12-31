@@ -31,8 +31,8 @@ Item {
     readonly property var houseApps: [
         { name: "Universes", id: "", icon: "../../assets/icons/universes-atom.svg", kind: "universes" },
         { name: "Grand Database", id: "", icon: "../../assets/addon-logos/colosseum-grand-database.png", kind: "builtin" },
-        { name: "Tankoyomi", id: "colosseum.well.tankoyomi", icon: "../../assets/addon-logos/tankoyomi.png", kind: "source" },
-        { name: "Tankorent", id: "colosseum.well.indexers", icon: "../../assets/addon-logos/tankorent.png", kind: "source" }
+        { name: "Folio", id: "colosseum.well.tankoyomi", icon: "../../assets/addon-logos/folio.svg", kind: "source" },
+        { name: "Portus", id: "colosseum.well.indexers", icon: "../../assets/addon-logos/portus.svg", kind: "source" }
     ]
     readonly property real sourceToggleMinimumTouchTarget: 44
     property int universeIndex: 0

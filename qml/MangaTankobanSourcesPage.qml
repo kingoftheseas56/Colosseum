@@ -367,7 +367,7 @@ Item {
         } else if (!sheet.tankorentEntry.enabled) {
             store.setEnabled(tankorentId, true)
             if (!sheet.tankorentEntry.enabled)
-                failureText = qsTr("Tankorent could not be enabled.")
+                failureText = qsTr("Portus could not be enabled.")
         } else if (!store.setTankorentNyaaSelected(true)) {
             failureText = qsTr("Nyaa could not be enabled.")
         }
@@ -1003,7 +1003,7 @@ Item {
                 objectName: "tankobanSourcesInstallCard"
                 showSurface: false
                 addonId: sheet.tankorentId
-                addonName: "Tankorent"
+                addonName: "Portus"
                 description: qsTr("Find manga volumes from Nyaa.")
                 errorText: sheet.failureText
                 primaryText: sheet.installingTankorent ? qsTr("Installing…")
@@ -1024,7 +1024,7 @@ Item {
             SourceExtensionPrompt {
                 namePrefix: "tankobanSources"
                 message: sheet.failureText.length ? sheet.failureText
-                       : sheet.waitingForExplicitSearch ? qsTr("Tankorent is ready.")
+                       : sheet.waitingForExplicitSearch ? qsTr("Portus is ready.")
                        : sheet.loading ? qsTr("Searching Nyaa releases…")
                        : qsTr("No releases matched this volume yet.")
                 messageColor: sheet.failureText.length > 0 ? "#e6a3a3" : theme.inkDim

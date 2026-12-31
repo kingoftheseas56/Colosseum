@@ -166,10 +166,10 @@ TestCase {
         const tankorent = findChild(page, "vinylAlbumTankorent");
         verify(tankorent && tankorent.visible);
         const logo = findChild(tankorent, "vinylAlbumTankorentIcon");
-        verify(logo && String(logo.source).endsWith("/tankorent.png"), "Tankorent must have its own logo");
+        verify(logo && String(logo.source).endsWith("/portus.svg"), "Portus must have its own logo");
         tryCompare(logo, "status", Image.Ready);
         const label = findChild(tankorent, "vinylAlbumTankorentLabel");
-        compare(label.text, "Find lossless releases on Tankorent");
+        compare(label.text, "Find lossless releases on Portus");
         compare(label.font.family, "Fraunces");
         compare(tankorent.accessibleName, label.text);
         let invoker = null;
@@ -182,8 +182,8 @@ TestCase {
         verify(page);
         const slot = findChild(page, "vinylAlbumTankorent");
         verify(slot && slot.visible);
-        verify(!page.albumDownloaded, "an undownloaded album keeps its Tankorent action");
-        compare(slot.accessibleName, "Find lossless releases on Tankorent");
+        verify(!page.albumDownloaded, "an undownloaded album keeps its Portus action");
+        compare(slot.accessibleName, "Find lossless releases on Portus");
         const edition = Object.assign({}, page.pageData.shownEdition, {origin: "youtube-music"});
         page.pageData.snapshotEdition = edition;
         page.pageData.shownEditionId = edition.id;
@@ -193,8 +193,8 @@ TestCase {
         verify(!page.albumDownloaded, "an ambiguous old row does not identify this edition");
         page.downloadedAlbums = [completed];
         verify(page.albumDownloaded, "the exact edition is recognised as downloaded");
-        // Your copies shows what is here; Tankorent stays open for another edition.
-        compare(slot.accessibleName, "Find lossless releases on Tankorent");
+        // Your copies shows what is here; Portus stays open for another edition.
+        compare(slot.accessibleName, "Find lossless releases on Portus");
         verify(findChild(slot, "vinylAlbumTankorentIcon").visible);
         let requests = 0;
         page.tankorentRequested.connect(() => requests++);
@@ -356,7 +356,7 @@ TestCase {
         verify(!item("vinylBarVideo").enabled);
         host.pageData.setSourceState("finding");
         compare(item("vinylBarYouTube"), null, "The song bar no longer has a source switch");
-        compare(item("vinylBarTankorent"), null, "Tankorent is an album action, not a song source");
+        compare(item("vinylBarTankorent"), null, "Portus is an album action, not a song source");
         verify(bar.busy);
         host.pageData.setSourceState("playing");
         verify(!bar.busy);

@@ -263,12 +263,12 @@ TankoyomiScriptProvider::TankoyomiScriptProvider(QString providerId,
 {
     QFile file(resourcePath);
     if (!file.open(QIODevice::ReadOnly)) {
-        m_loadError = QStringLiteral("Unable to open Tankoyomi provider %1").arg(resourcePath);
+        m_loadError = QStringLiteral("Unable to open Folio provider %1").arg(resourcePath);
         return;
     }
     const QByteArray script = file.read(kProviderScriptLimit + 1);
     if (script.size() > kProviderScriptLimit) {
-        m_loadError = QStringLiteral("Tankoyomi provider script exceeds 2 MiB");
+        m_loadError = QStringLiteral("Folio provider script exceeds 2 MiB");
         return;
     }
     initializeScript(script, resourcePath);
@@ -279,12 +279,12 @@ bool TankoyomiScriptProvider::initializeScript(const QByteArray &script,
                                                const QString &filename)
 {
     if (script.size() > kProviderScriptLimit) {
-        m_loadError = QStringLiteral("Tankoyomi provider script exceeds 2 MiB");
+        m_loadError = QStringLiteral("Folio provider script exceeds 2 MiB");
         return false;
     }
     QString source;
     if (!decodeUtf8Strict(script, &source)) {
-        m_loadError = QStringLiteral("Tankoyomi provider script is not valid UTF-8");
+        m_loadError = QStringLiteral("Folio provider script is not valid UTF-8");
         return false;
     }
     // The provider owns its engine; the engine must never collect the provider.
@@ -408,7 +408,7 @@ this.__tankoyomiActiveToken = '';
         ScriptSliceDeadline deadline(m_engine, kScriptSliceDeadlineMs);
         setup = m_engine.evaluate(bootstrap, QStringLiteral("tankoyomi-runtime.js"));
         if (deadline.expired()) {
-            m_loadError = QStringLiteral("Tankoyomi runtime setup exceeded its execution limit");
+            m_loadError = QStringLiteral("Folio runtime setup exceeded its execution limit");
             return false;
         }
     }
@@ -425,7 +425,7 @@ this.__tankoyomiActiveToken = '';
         ScriptSliceDeadline deadline(m_engine, kScriptSliceDeadlineMs);
         evaluated = m_engine.evaluate(source, filename, 1, &providerTrace);
         if (deadline.expired()) {
-            m_loadError = QStringLiteral("Tankoyomi provider script exceeded its execution limit");
+            m_loadError = QStringLiteral("Folio provider script exceeded its execution limit");
             return false;
         }
     }
@@ -444,7 +444,7 @@ this.__tankoyomiActiveToken = '';
     m_deliverFetch = m_engine.globalObject().property(QStringLiteral("__tankoyomiDeliverFetch"));
     if (!m_provider.isObject() || !m_context.isCallable()
         || !m_run.isCallable() || !m_deliverFetch.isCallable()) {
-        m_loadError = QStringLiteral("Tankoyomi provider %1 did not expose the provider contract")
+        m_loadError = QStringLiteral("Folio provider %1 did not expose the provider contract")
                           .arg(m_providerId);
         return false;
     }
@@ -465,7 +465,7 @@ TankoyomiScriptProvider::TankoyomiScriptProvider(QString providerId,
       m_hostResolver(MangaImageHostResolver::Lookup(), this)
 {
     if (!isValidWorkerBase(m_workerBase, m_providerId, m_language)) {
-        m_loadError = QStringLiteral("Invalid Tankoyomi worker configuration");
+        m_loadError = QStringLiteral("Invalid Folio worker configuration");
         return;
     }
     if (m_language == QLatin1String("es")
@@ -500,7 +500,7 @@ TankoyomiScriptProvider::TankoyomiScriptProvider(
         && (m_providerId == QLatin1String("mangasin")
             || m_providerId == QLatin1String("lectorxd"));
     if (!allowedId || !addonStore) {
-        m_loadError = QStringLiteral("Invalid Tankoyomi device addon configuration");
+        m_loadError = QStringLiteral("Invalid Folio device addon configuration");
         return;
     }
     m_addonStore = addonStore;
@@ -557,19 +557,19 @@ void TankoyomiScriptProvider::invoke(const QString &method,
 {
     if (!m_ready) {
         emit failed(token, m_loadError.isEmpty()
-                               ? QStringLiteral("Tankoyomi provider is unavailable")
+                               ? QStringLiteral("Folio provider is unavailable")
                                : m_loadError);
         return;
     }
 
     QJSValue function = m_provider.property(method);
     if (!function.isCallable()) {
-        emit failed(token, QStringLiteral("Tankoyomi provider %1 has no %2()")
+        emit failed(token, QStringLiteral("Folio provider %1 has no %2()")
                            .arg(m_providerId, method));
         return;
     }
     if (m_scriptOperations.contains(token)) {
-        emit failed(token, QStringLiteral("Duplicate Tankoyomi operation token"));
+        emit failed(token, QStringLiteral("Duplicate Folio operation token"));
         return;
     }
     startScriptOperation(token);
@@ -596,7 +596,7 @@ void TankoyomiScriptProvider::invoke(const QString &method,
     m_engine.globalObject().setProperty(QStringLiteral("__tankoyomiActiveToken"), QString());
     if (executionExpired)
         finishScriptOperation(token, false, QVariant(),
-                              QStringLiteral("Tankoyomi provider execution timed out"));
+                              QStringLiteral("Folio provider execution timed out"));
     else if (task.isError())
         finishScriptOperation(token, false, QVariant(), task.toString());
     else if (started.isError())
@@ -609,27 +609,27 @@ void TankoyomiScriptProvider::queueDeviceCall(const QString &method,
 {
     if (!m_ready || !m_loadError.isEmpty()) {
         const QString message = m_loadError.isEmpty()
-            ? QStringLiteral("Tankoyomi device addon is unavailable") : m_loadError;
+            ? QStringLiteral("Folio device addon is unavailable") : m_loadError;
         QMetaObject::invokeMethod(this, [this, token, message] { emit failed(token, message); },
                                   Qt::QueuedConnection);
         return;
     }
     if (m_pendingDeviceCalls.size() >= 64) {
         QMetaObject::invokeMethod(this, [this, token] {
-            emit failed(token, QStringLiteral("Too many Tankoyomi addon calls are queued"));
+            emit failed(token, QStringLiteral("Too many Folio addon calls are queued"));
         }, Qt::QueuedConnection);
         return;
     }
     if (m_scriptOperations.contains(token)) {
         QMetaObject::invokeMethod(this, [this, token] {
-            emit failed(token, QStringLiteral("Duplicate Tankoyomi operation token"));
+            emit failed(token, QStringLiteral("Duplicate Folio operation token"));
         }, Qt::QueuedConnection);
         return;
     }
     for (const PendingDeviceCall &pending : std::as_const(m_pendingDeviceCalls)) {
         if (pending.token == token) {
             QMetaObject::invokeMethod(this, [this, token] {
-                emit failed(token, QStringLiteral("Duplicate Tankoyomi operation token"));
+                emit failed(token, QStringLiteral("Duplicate Folio operation token"));
             }, Qt::QueuedConnection);
             return;
         }
@@ -647,7 +647,7 @@ void TankoyomiScriptProvider::ensureDeviceScriptLoaded()
     }
     if (m_deviceScriptLoading || !m_loadError.isEmpty()) return;
     if (!m_addonStore) {
-        m_loadError = QStringLiteral("Tankoyomi signed addon store is unavailable");
+        m_loadError = QStringLiteral("Folio signed addon store is unavailable");
         drainDeviceCalls();
         return;
     }
@@ -666,7 +666,7 @@ void TankoyomiScriptProvider::ensureDeviceScriptLoaded()
         }
         guard->allowedHosts = std::move(hosts);
         if (guard->allowedHosts.isEmpty()) {
-            guard->m_loadError = QStringLiteral("Tankoyomi addon has no metadata host allowlist");
+            guard->m_loadError = QStringLiteral("Folio addon has no metadata host allowlist");
             guard->drainDeviceCalls();
             return;
         }
@@ -702,7 +702,7 @@ void TankoyomiScriptProvider::invokeDeviceCall(const PendingDeviceCall &call)
     const qint64 inputSize = call.value.metaType().id() == QMetaType::QString
         ? call.value.toString().toUtf8().size() : input.size();
     if (inputSize > kRequestBodyLimit) {
-        emit failed(call.token, QStringLiteral("Tankoyomi addon input exceeds 1 MiB"));
+        emit failed(call.token, QStringLiteral("Folio addon input exceeds 1 MiB"));
         return;
     }
     invoke(call.method, call.token, {m_engine.toScriptValue(call.value)});
@@ -767,7 +767,7 @@ void TankoyomiScriptProvider::timeoutScriptOperation(const QString &token)
 {
     if (!m_scriptOperations.contains(token)) return;
     finishScriptOperation(token, false, QVariant(),
-                          QStringLiteral("Tankoyomi provider operation timed out"));
+                          QStringLiteral("Folio provider operation timed out"));
 }
 TankoyomiScriptProvider::~TankoyomiScriptProvider()
 {
@@ -813,14 +813,14 @@ void TankoyomiScriptProvider::invokeWorker(const QString &method,
 {
     if (!m_ready) {
         const QString message = m_loadError.isEmpty()
-            ? QStringLiteral("Tankoyomi worker is unavailable") : m_loadError;
+            ? QStringLiteral("Folio worker is unavailable") : m_loadError;
         QMetaObject::invokeMethod(this, [this, token, message] { emit failed(token, message); },
                                   Qt::QueuedConnection);
         return;
     }
     if (!m_nam) {
         QMetaObject::invokeMethod(this, [this, token] {
-            emit failed(token, QStringLiteral("Tankoyomi worker network manager is unavailable"));
+            emit failed(token, QStringLiteral("Folio worker network manager is unavailable"));
         }, Qt::QueuedConnection);
         return;
     }
@@ -828,7 +828,7 @@ void TankoyomiScriptProvider::invokeWorker(const QString &method,
     const QUrl endpoint = workerMethodUrl(m_workerBase, m_language, m_providerId, method);
     if (!endpoint.isValid()) {
         QMetaObject::invokeMethod(this, [this, token] {
-            emit failed(token, QStringLiteral("Invalid Tankoyomi worker endpoint"));
+            emit failed(token, QStringLiteral("Invalid Folio worker endpoint"));
         }, Qt::QueuedConnection);
         return;
     }
@@ -851,20 +851,20 @@ void TankoyomiScriptProvider::invokeWorker(const QString &method,
     deadline->setSingleShot(true);
     call->deadline = deadline;
     connect(deadline, &QTimer::timeout, this, [this, call] {
-        finishWorkerCall(call, false, QVariant(), QStringLiteral("Tankoyomi worker request timeout"));
+        finishWorkerCall(call, false, QVariant(), QStringLiteral("Folio worker request timeout"));
     });
     deadline->start(kWorkerDeadlineMs);
 
     const QByteArray body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
     if (body.size() > kRequestBodyLimit) {
         finishWorkerCall(call, false, QVariant(),
-                         QStringLiteral("Tankoyomi worker request body exceeds 1 MiB"));
+                         QStringLiteral("Folio worker request body exceeds 1 MiB"));
         return;
     }
     QNetworkReply *reply = m_nam->post(request, body);
     call->reply = reply;
     if (!reply) {
-        finishWorkerCall(call, false, QVariant(), QStringLiteral("Tankoyomi worker request could not start"));
+        finishWorkerCall(call, false, QVariant(), QStringLiteral("Folio worker request could not start"));
         return;
     }
     connect(reply, &QIODevice::readyRead, this, [this, call] { readWorkerResponse(call); });
@@ -877,31 +877,31 @@ void TankoyomiScriptProvider::invokeWorker(const QString &method,
         const QUrl redirect = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         if ((status >= 300 && status < 400) || !redirect.isEmpty()) {
             finishWorkerCall(call, false, QVariant(),
-                             QStringLiteral("Tankoyomi worker redirect rejected"));
+                             QStringLiteral("Folio worker redirect rejected"));
             return;
         }
         if (status < 200 || status >= 300) {
             const QString message = status > 0
-                ? QStringLiteral("Tankoyomi worker returned HTTP %1").arg(status)
-                : QStringLiteral("Tankoyomi worker transport failed");
+                ? QStringLiteral("Folio worker returned HTTP %1").arg(status)
+                : QStringLiteral("Folio worker transport failed");
             finishWorkerCall(call, false, QVariant(), message);
             return;
         }
         if (reply->error() != QNetworkReply::NoError) {
-            finishWorkerCall(call, false, QVariant(), QStringLiteral("Tankoyomi worker transport failed"));
+            finishWorkerCall(call, false, QVariant(), QStringLiteral("Folio worker transport failed"));
             return;
         }
 
         if (!decodeUtf8Strict(call->response, nullptr)) {
             finishWorkerCall(call, false, QVariant(),
-                             QStringLiteral("Tankoyomi worker returned invalid UTF-8 JSON"));
+                             QStringLiteral("Folio worker returned invalid UTF-8 JSON"));
             return;
         }
         QJsonParseError parseError;
         const QJsonDocument document = QJsonDocument::fromJson(call->response, &parseError);
         if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
             finishWorkerCall(call, false, QVariant(),
-                             QStringLiteral("Tankoyomi worker returned invalid JSON"));
+                             QStringLiteral("Folio worker returned invalid JSON"));
             return;
         }
 
@@ -909,29 +909,29 @@ void TankoyomiScriptProvider::invokeWorker(const QString &method,
         const QJsonValue version = response.value(QStringLiteral("contractVersion"));
         if (!version.isDouble() || version.toDouble() != 1.0) {
             finishWorkerCall(call, false, QVariant(),
-                             QStringLiteral("Tankoyomi worker contract version is unsupported"));
+                             QStringLiteral("Folio worker contract version is unsupported"));
             return;
         }
         const bool hasResult = response.contains(QStringLiteral("result"));
         const bool hasError = response.contains(QStringLiteral("error"));
         if (hasResult == hasError) {
             finishWorkerCall(call, false, QVariant(),
-                             QStringLiteral("Tankoyomi worker response has an invalid schema"));
+                             QStringLiteral("Folio worker response has an invalid schema"));
             return;
         }
         if (hasError) {
             if (!response.value(QStringLiteral("error")).isString()) {
                 finishWorkerCall(call, false, QVariant(),
-                                 QStringLiteral("Tankoyomi worker response has an invalid schema"));
+                                 QStringLiteral("Folio worker response has an invalid schema"));
                 return;
             }
             finishWorkerCall(call, false, QVariant(),
-                             QStringLiteral("Tankoyomi worker rejected the %1 request").arg(call->method));
+                             QStringLiteral("Folio worker rejected the %1 request").arg(call->method));
             return;
         }
         if (!response.value(QStringLiteral("result")).isArray()) {
             finishWorkerCall(call, false, QVariant(),
-                             QStringLiteral("Tankoyomi worker response has an invalid schema"));
+                             QStringLiteral("Folio worker response has an invalid schema"));
             return;
         }
         finishWorkerCall(call, true,
@@ -945,14 +945,14 @@ void TankoyomiScriptProvider::readWorkerResponse(const std::shared_ptr<WorkerCal
     const qint64 available = call->reply->bytesAvailable();
     if (available < 0 || available > kWorkerResponseLimit - call->response.size()) {
         finishWorkerCall(call, false, QVariant(),
-                         QStringLiteral("Tankoyomi worker response exceeds 2 MiB"));
+                         QStringLiteral("Folio worker response exceeds 2 MiB"));
         return;
     }
     if (available == 0) return;
     const QByteArray chunk = call->reply->read(available);
     if (chunk.size() > kWorkerResponseLimit - call->response.size()) {
         finishWorkerCall(call, false, QVariant(),
-                         QStringLiteral("Tankoyomi worker response exceeds 2 MiB"));
+                         QStringLiteral("Folio worker response exceeds 2 MiB"));
         return;
     }
     call->response.append(chunk);
@@ -997,26 +997,26 @@ void TankoyomiScriptProvider::jsFetchText(const QString &callbackId,
 {
     const auto operation = m_scriptOperations.value(operationToken);
     if (!operation || operation->settled) {
-        deliverFetch(callbackId, false, QStringLiteral("Tankoyomi operation is unavailable"));
+        deliverFetch(callbackId, false, QStringLiteral("Folio operation is unavailable"));
         return;
     }
     if (++operation->requestCount > kOperationRequestBudget) {
         m_fetchTokens.insert(callbackId, operationToken);
         // A hard budget is authoritative even if provider code catches errors.
         finishScriptOperation(operationToken, false, QVariant(),
-                              QStringLiteral("Tankoyomi operation exceeded its 40-request budget"));
+                              QStringLiteral("Folio operation exceeded its 40-request budget"));
         return;
     }
     m_fetchTokens.insert(callbackId, operationToken);
     if (optionsJson.toUtf8().size() > kRequestBodyLimit) {
-        deliverFetch(callbackId, false, QStringLiteral("Tankoyomi request options exceed 1 MiB"));
+        deliverFetch(callbackId, false, QStringLiteral("Folio request options exceed 1 MiB"));
         return;
     }
     const QUrl target(url);
     if (!TankoyomiNetworkPolicy::pageUrlAllowedBeforeDns(target, QStringLiteral("public-https"))
         || !hostAllowed(target.host())) {
         deliverFetch(callbackId, false,
-                     QStringLiteral("Tankoyomi provider %1 cannot access host %2")
+                     QStringLiteral("Folio provider %1 cannot access host %2")
                          .arg(m_providerId, target.host()));
         return;
     }
@@ -1024,7 +1024,7 @@ void TankoyomiScriptProvider::jsFetchText(const QString &callbackId,
     QJsonParseError optionsError;
     const QJsonDocument document = QJsonDocument::fromJson(optionsJson.toUtf8(), &optionsError);
     if (optionsError.error != QJsonParseError::NoError || !document.isObject()) {
-        deliverFetch(callbackId, false, QStringLiteral("Invalid Tankoyomi request options"));
+        deliverFetch(callbackId, false, QStringLiteral("Invalid Folio request options"));
         return;
     }
     const QJsonObject options = document.object();
@@ -1032,12 +1032,12 @@ void TankoyomiScriptProvider::jsFetchText(const QString &callbackId,
                                .toString(QStringLiteral("GET")).trimmed().toUpper();
     if (method != QLatin1String("GET") && method != QLatin1String("POST")) {
         deliverFetch(callbackId, false,
-                     QStringLiteral("Tankoyomi provider %1 cannot use HTTP method %2")
+                     QStringLiteral("Folio provider %1 cannot use HTTP method %2")
                          .arg(m_providerId, method));
         return;
     }
     if (m_fetches.contains(callbackId)) {
-        finishFetch(m_fetches.value(callbackId), false, QStringLiteral("Duplicate Tankoyomi callback"));
+        finishFetch(m_fetches.value(callbackId), false, QStringLiteral("Duplicate Folio callback"));
         return;
     }
 
@@ -1050,7 +1050,7 @@ void TankoyomiScriptProvider::jsFetchText(const QString &callbackId,
     fetch->body = options.value(QStringLiteral("body")).toString().toUtf8();
     if (fetch->body.size() > kRequestBodyLimit
         || (method == QLatin1String("GET") && !fetch->body.isEmpty())) {
-        deliverFetch(callbackId, false, QStringLiteral("Tankoyomi request body is invalid or exceeds 1 MiB"));
+        deliverFetch(callbackId, false, QStringLiteral("Folio request body is invalid or exceeds 1 MiB"));
         return;
     }
     const int defaultTimeoutMs = 15000;
@@ -1085,7 +1085,7 @@ void TankoyomiScriptProvider::jsFetchText(const QString &callbackId,
     connect(deadline, &QTimer::timeout, this, [this, fetch] {
         if (fetch->settled) return;
         if (fetch->reply) fetch->reply->setProperty("tankoyomiHardDeadlineExpired", true);
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi request timeout"));
+        finishFetch(fetch, false, QStringLiteral("Folio request timeout"));
     });
     // One absolute budget covers the entire redirect chain, not each hop anew.
     deadline->start(timeoutMs);
@@ -1096,7 +1096,7 @@ void TankoyomiScriptProvider::issueFetch(const std::shared_ptr<Fetch> &fetch)
 {
     if (fetch->settled) return;
     if (!m_nam) {
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi network manager is unavailable"));
+        finishFetch(fetch, false, QStringLiteral("Folio network manager is unavailable"));
         return;
     }
     const QString host = fetch->logicalUrl.host().toLower();
@@ -1109,7 +1109,7 @@ void TankoyomiScriptProvider::issueFetch(const std::shared_ptr<Fetch> &fetch)
             if (!TankoyomiNetworkPolicy::resolvedAddressAllowed(QHostAddress(ipv4),
                                                                 QStringLiteral("public-https"))) {
                 finishFetch(fetch, false,
-                            QStringLiteral("Tankoyomi provider %1 host %2 has no public IPv4 route")
+                            QStringLiteral("Folio provider %1 host %2 has no public IPv4 route")
                                 .arg(m_providerId, host));
                 return;
             }
@@ -1129,7 +1129,7 @@ void TankoyomiScriptProvider::issueFetch(const std::shared_ptr<Fetch> &fetch)
         ? m_nam->post(request, fetch->body) : m_nam->get(request);
     fetch->reply = reply;
     if (!reply) {
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi request could not start"));
+        finishFetch(fetch, false, QStringLiteral("Folio request could not start"));
         return;
     }
     connect(reply, &QIODevice::readyRead, this, [this, fetch] { readFetchResponse(fetch); });
@@ -1146,7 +1146,7 @@ void TankoyomiScriptProvider::issueFetch(const std::shared_ptr<Fetch> &fetch)
         if (status >= 300 && status < 400) {
             if (fetch->redirects >= 5
                 || !TankoyomiNetworkPolicy::redirectAllowed(fetch->logicalUrl, location, allowedHosts)) {
-                finishFetch(fetch, false, QStringLiteral("Tankoyomi metadata redirect rejected"));
+                finishFetch(fetch, false, QStringLiteral("Folio metadata redirect rejected"));
                 return;
             }
             fetch->response.clear();
@@ -1174,7 +1174,7 @@ void TankoyomiScriptProvider::issueFetch(const std::shared_ptr<Fetch> &fetch)
         }
         QString payload;
         if (!decodeUtf8Strict(fetch->response, &payload)) {
-            finishFetch(fetch, false, QStringLiteral("Tankoyomi metadata response is not valid UTF-8"));
+            finishFetch(fetch, false, QStringLiteral("Folio metadata response is not valid UTF-8"));
             return;
         }
         finishFetch(fetch, true, payload);
@@ -1186,26 +1186,26 @@ void TankoyomiScriptProvider::readFetchResponse(const std::shared_ptr<Fetch> &fe
     if (!fetch || fetch->settled || !fetch->reply) return;
     const auto operation = m_scriptOperations.value(fetch->operationToken);
     if (!operation || operation->settled) {
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi operation is no longer active"));
+        finishFetch(fetch, false, QStringLiteral("Folio operation is no longer active"));
         return;
     }
     const qint64 available = fetch->reply->bytesAvailable();
     if (available < 0 || available > kMetadataResponseLimit - fetch->response.size()) {
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi metadata response exceeds 8 MiB"));
+        finishFetch(fetch, false, QStringLiteral("Folio metadata response exceeds 8 MiB"));
         return;
     }
     if (available > kOperationResponseLimit - operation->responseBytes) {
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi operation responses exceed 16 MiB"));
+        finishFetch(fetch, false, QStringLiteral("Folio operation responses exceed 16 MiB"));
         return;
     }
     if (available == 0) return;
     const QByteArray chunk = fetch->reply->read(available);
     if (chunk.size() > kMetadataResponseLimit - fetch->response.size()) {
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi metadata response exceeds 8 MiB"));
+        finishFetch(fetch, false, QStringLiteral("Folio metadata response exceeds 8 MiB"));
         return;
     }
     if (chunk.size() > kOperationResponseLimit - operation->responseBytes) {
-        finishFetch(fetch, false, QStringLiteral("Tankoyomi operation responses exceed 16 MiB"));
+        finishFetch(fetch, false, QStringLiteral("Folio operation responses exceed 16 MiB"));
         return;
     }
     fetch->response.append(chunk);
@@ -1239,7 +1239,7 @@ void TankoyomiScriptProvider::deliverFetch(const QString &callbackId,
     if (!m_deliverFetch.isCallable()) {
         if (!token.isEmpty())
             finishScriptOperation(token, false, QVariant(),
-                                  QStringLiteral("Tankoyomi runtime fetch bridge is unavailable"));
+                                  QStringLiteral("Folio runtime fetch bridge is unavailable"));
         return;
     }
     const QString previousToken = m_engine.globalObject()
@@ -1258,7 +1258,7 @@ void TankoyomiScriptProvider::deliverFetch(const QString &callbackId,
     m_engine.globalObject().setProperty(QStringLiteral("__tankoyomiActiveToken"), previousToken);
     if (!token.isEmpty() && executionExpired)
         finishScriptOperation(token, false, QVariant(),
-                              QStringLiteral("Tankoyomi provider execution timed out"));
+                              QStringLiteral("Folio provider execution timed out"));
     else if (!token.isEmpty() && result.isError())
         finishScriptOperation(token, false, QVariant(), result.toString());
 }
@@ -1267,14 +1267,14 @@ void TankoyomiScriptProvider::jsResolve(const QString &token, const QString &jso
 {
     if (json.toUtf8().size() > kScriptResultLimit) {
         finishScriptOperation(token, false, QVariant(),
-                              QStringLiteral("Tankoyomi provider result exceeds 8 MiB"));
+                              QStringLiteral("Folio provider result exceeds 8 MiB"));
         return;
     }
     QJsonParseError error;
     const QJsonDocument document = QJsonDocument::fromJson(json.toUtf8(), &error);
     if (error.error != QJsonParseError::NoError) {
         finishScriptOperation(token, false, QVariant(),
-                              QStringLiteral("Tankoyomi provider returned invalid JSON: %1")
+                              QStringLiteral("Folio provider returned invalid JSON: %1")
                                   .arg(error.errorString()));
         return;
     }

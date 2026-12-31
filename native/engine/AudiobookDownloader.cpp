@@ -689,7 +689,7 @@ bool AudiobookDownloader::beginDownload(const QVariantMap& request, bool legacyC
     }
     const auto& sourceCheck = tankorent ? m_tankorentEnabledCheck : m_sourceEnabledCheck;
     if (sourceCheck && !sourceCheck()) {
-        const QString source = tankorent ? QStringLiteral("Tankorent") : QStringLiteral("AudioBookBay");
+        const QString source = tankorent ? QStringLiteral("Portus") : QStringLiteral("AudioBookBay");
         emit failed(signalKey, QStringLiteral("Enable %1 in Extensions to download this audiobook.").arg(source));
         return false;
     }

@@ -1128,7 +1128,7 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
     // Local adoption and existing jobs above remain available with the source
     // disabled. Every new GetComics transfer, including reader retries, gates here.
     if (m_sourceEnabledCheck && !m_sourceEnabledCheck()) {
-        emit failed(id, QStringLiteral("Enable GetComics in Tankorent to download this comic."));
+        emit failed(id, QStringLiteral("Enable GetComics in Portus to download this comic."));
         return;
     }
 
@@ -1140,7 +1140,7 @@ void ComicDownloader::downloadIssue(const QString& issueIdIn, const QString& pos
     const auto details = TankorentSiteResolver::requestUrl(site, postUrl);
     if (!site.engineSupports() || site.links != "direct" || details.host() != sourcePage.host()
         || details.port(-1) != -1) {
-        emit failed(id, tr("GetComics site file is unavailable. Refresh Tankorent and try again."));
+        emit failed(id, tr("GetComics site file is unavailable. Refresh Portus and try again."));
         return;
     }
     QNetworkRequest req{details};

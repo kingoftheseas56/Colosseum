@@ -538,7 +538,7 @@ Item {
             page.chapterSourceSeriesId = ""
             page.chaptersModel = []
             page.chaptersLoading = false
-            page.chaptersError = qsTr("Set up Tankoyomi for chapters in this language.")
+            page.chaptersError = qsTr("Set up Folio for chapters in this language.")
             return
         }
         if (!page._chapterLanguageAvailable(page.selectedChapterLanguage)) {
@@ -1236,7 +1236,7 @@ Item {
             page.chapterSourceSeriesId = ""
             page.chaptersModel = []
             page.chaptersLoading = false
-            page.chaptersError = String(message || "Unable to load chapters from Tankoyomi.")
+            page.chaptersError = String(message || "Unable to load chapters from Folio.")
         }
     }
 

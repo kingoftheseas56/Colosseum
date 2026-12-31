@@ -528,7 +528,7 @@ void BookDownloader::startResolution(InFlight job)
         const QString md5 = job.md5;
         qWarning() << "[BookDownloader] no LibGen site file for" << md5;
         QPointer<BookDownloader> guard(this);
-        emit failed(md5, tr("LibGen is off or its Tankorent site file is missing. Turn on LibGen in Tankorent."));
+        emit failed(md5, tr("LibGen is off or its Portus site file is missing. Turn on LibGen in Portus."));
         if (guard) startQueuedDownload();
         return;
     }

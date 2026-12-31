@@ -32,13 +32,15 @@ else ok(`all ${mod.TABLE.length} bundled logos present in ${ASSETS}`);
 console.log("house wells and catalogues resolve to their site mark");
 // [ id, display name, expected file ]
 const cases = [
-  ["colosseum.well.tankoyomi",          "Tankoyomi",          "tankoyomi.png"],
+  ["colosseum.well.tankoyomi-comics",   "Mosaic",            "mosaic.svg"],
+  ["colosseum.catalogue.turntable",      "Cithara",           "cithara.svg"],
+  ["colosseum.well.tankoyomi",          "Folio",          "folio.svg"],
   ["colosseum.well.getcomics.issues",   "GetComics",         "getcomics.png"],
   ["colosseum.well.libgen",             "LibGen",            "libgen.ico"],
   ["colosseum.well.audiobookbay",       "AudioBookBay",      "audiobookbay.png"],
   ["colosseum.catalogue.applebooks",    "Apple Books",       "applebooks.ico"],
   ["colosseum.catalogue.anilist",       "AniList",           "anilist.png"],
-  ["colosseum.well.indexers",           "Tankorent",         "tankorent.png"],
+  ["colosseum.well.indexers",           "Portus",         "portus.svg"],
   ["colosseum.well.nyaa",               "Nyaa",              "nyaa.png"],
   ["piratebay",                         "PirateBay",         "thepiratebay.png"],
 ];
@@ -48,6 +50,16 @@ for (const [id, name, want] of cases) {
   if (path.basename(got) !== want) { bad(`${name} -> ${path.basename(got)}, expected ${want}`); continue; }
   if (!onDisk(got)) { bad(`${name} -> ${want} but that file is not on disk`); continue; }
   ok(`${name.padEnd(13)} -> ${want}`);
+}
+
+const api = {};
+const store = fs.readFileSync('qml/ExtensionsStoreApi.js', 'utf8').replace(/^\.pragma library\s*$/m, '');
+new Function('api', 'qsTr', store + '\napi.cards=essentialsPreview([]).concat(turntable());')(api, text => text);
+for (const [id, name, file] of cases.filter(row => row[2].endsWith('.svg'))) {
+  const card = api.cards.find(item => item.id === id);
+  if (card?.name === name && card.title === name && card.logo === mod.logoFor(id, ""))
+    ok(name + " has matching Store and Installed branding");
+  else bad(name + " disagrees between Store and Installed");
 }
 
 console.log("the mark follows the SITE, whatever role id it is asked under");
@@ -61,7 +73,7 @@ for (const [a, b, n] of pairs) {
   else bad(`${n}: roles disagree — ${la || "(letter)"} vs ${lb || "(letter)"}`);
 }
 
-console.log("the one mark we do not borrow, because we own it");
+console.log("the Grand Database keeps its house arch");
 {
   const got = mod.logoFor("colosseum.catalogue.vault", "Colosseum Grand Database");
   const want = "colosseum-grand-database.png";
@@ -70,7 +82,7 @@ console.log("the one mark we do not borrow, because we own it");
   else if (!onDisk(got)) bad(`Grand Database -> ${want} but that file is not on disk`);
   else ok(`Grand Database -> ${want} (the house arch, same mark as the app)`);
   // and the narrow matcher must not swallow our other colosseum.* rows
-  for (const [id, n] of [["colosseum.well.indexers", "Tankorent"],
+  for (const [id, n] of [["colosseum.well.indexers", "Portus"],
                          ["colosseum.catalogue.applebooks", "Apple Books"]]) {
     const g = mod.logoFor(id, n);
     (g && path.basename(g) === want)

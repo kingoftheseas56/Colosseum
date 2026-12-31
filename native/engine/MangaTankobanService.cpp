@@ -659,7 +659,7 @@ void MangaTankobanService::setNyaaEnabled(bool enabled)
 void MangaTankobanService::downloadNyaa(QString volumeId, QString infoHash)
 {
     if (!m_nyaaEnabled) {
-        emit failed(volumeId, tr("Turn on Nyaa in Tankorent to download manga."));
+        emit failed(volumeId, tr("Turn on Nyaa in Portus to download manga."));
         return;
     }
     if (DownloadMediaPaths::moving()) {
@@ -716,7 +716,7 @@ void MangaTankobanService::downloadNyaaBatch(QStringList volumeIds, QString info
         return;
     if (!m_nyaaEnabled) {
         for (const QString& volumeId : volumeIds)
-            emit failed(volumeId, tr("Turn on Nyaa in Tankorent to download manga."));
+            emit failed(volumeId, tr("Turn on Nyaa in Portus to download manga."));
         return;
     }
     if (DownloadMediaPaths::moving()) {

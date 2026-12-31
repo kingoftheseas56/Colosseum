@@ -504,7 +504,7 @@ Item {
         libraryEntry: page.collectionEntry()
         collectionReference: CollectionsReferences.comic(page)
         resumeRecord: page.resumeRec
-        setupText: page.tankorentEnabled || !page.releases.length ? "" : qsTr("Set up Tankorent")
+        setupText: page.tankorentEnabled || !page.releases.length ? "" : qsTr("Set up Portus")
         downloadedAvailable: page.hasDownloaded
         seeDownloaded: page.seeDownloaded
         titleNavigator: titleNav
