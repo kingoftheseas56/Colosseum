@@ -154,7 +154,9 @@ TestCase {
     function test_longTitleStaysClear(data) {
         queue(data.w, data.h, true)
         var found = texts(item("vinylQueuePlay_0"), [])
-        var title = found.find(t => t.text.indexOf("A rather long") === 0), duration = item("vinylQueueDuration_0")
+        var title = found.find(t => t.text.indexOf("A rather long") === 0)
+        var duration = found.find(t => t.text === host.session.formatTime(host.session.queue[0].seconds))
+        verify(!!title && !!duration, "the row must display both the title and the formatted duration")
         verify(title.paintedWidth <= title.width + 0.5)
         verify(title.mapToItem(null, 0, 0).x + title.width <= duration.mapToItem(null, 0, 0).x, "title reaches the duration")
         for (var name of rowControls(0).slice(1)) {
