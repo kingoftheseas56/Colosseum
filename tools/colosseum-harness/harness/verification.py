@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from .repo import HarnessError, dirty_paths, norm, normalize_repo_paths, repo_snapshot, run
 from .intelligence import inspect_map, load_map, map_basis, map_freshness
 from .build_tree import file_hash, select_build, validate_build, validate_app_executable
+from .routing import try_remote
 from runtime_check import metadata as runtime_metadata, SKIP_EXIT
 
 SCRIPT_SUFFIXES = {".ps1", ".py", ".mjs", ".js"}
@@ -693,7 +694,10 @@ def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
                  "executionBuild": build_before,
                  "executed": True, "executionArgv": argv})
     try:
-        if item.get("environment"):
+        proc = try_remote(root, item, argv, data)
+        if proc is not None:
+            data["executionRoot"] = "temporary snapshot on " + data["routing"]["destination"]
+        elif item.get("environment"):
             env = os.environ.copy()
             env.update(item["environment"])
             proc = subprocess.run(argv, cwd=root, env=env, text=True, encoding="utf-8",

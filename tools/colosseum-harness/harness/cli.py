@@ -165,6 +165,9 @@ def emit_verify(payload: dict[str, Any], data: dict[str, Any]) -> None:
             print(f"next: {action}", file=sys.stderr)
     for item in ready:
         print(f"  {item.get('selector') or item.get('name')} [{item.get('kind')}]")
+    for item in results:
+        if route := item.get("routing"):
+            print(f"  {item.get('name')} ran on {route['destination']} {route.get('reason', '')}".rstrip())
     emit_blockers(data.get("blockers", []), stream=sys.stderr)
     for warning in payload.get("warnings", []):
         print(f"warning: {warning}", file=sys.stderr)
@@ -198,6 +201,8 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
             emit_blockers(data.get("blockers", []), stream=sys.stdout)
             return
 
+    if command in {"test", "check"} and (route := data.get("routing")):
+        print(f"route: {route['destination']} {route.get('reason', '')}".rstrip())
     if command == "verify" and "checks" in data:
         emit_verify(payload, data)
         return

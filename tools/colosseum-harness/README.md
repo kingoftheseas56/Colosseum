@@ -4,6 +4,23 @@ The Harness is the agent entry point for developing Colosseum. It identifies sou
 selects existing checks, records what actually ran, and checks whether evidence still belongs
 to the delivered source. Colosseum itself has no runtime dependency on it.
 
+## Optional portable checks
+
+With a local worker configuration, `test` and `verify` can run reviewed, read-only
+Python scripts on a Windows SSH worker. Without that configuration they run locally.
+Set `COLOSSEUM_LOCAL_ONLY=1` to disable routing. Inspect `routing` in JSON results
+for the destination, worker load, queue wait and hashes. The worker uses an isolated
+temporary snapshot and its own Python. Only use version-independent checks.
+
+Keep `~/.config/colosseum/worker.json` outside the repository. Set `root` to the
+absolute trusted checkout, `alias` to a pinned SSH host, `identity` to the lowercase
+pair [computer name, user name], and `scripts` to a map of relative test paths.
+Each entry needs the reviewed script's `sha256` and an `inputs` array of relative
+source paths. Only list non-sensitive sources. Never include credentials, builds,
+or scripts that discover additional files, require desktop state or have side effects.
+Changed scripts stay local pending review. A worker decline falls back locally.
+A test failure or lost result after launch is reported without replay.
+
 ## First minute
 
 From the repository root, with Python 3.11 or newer:
