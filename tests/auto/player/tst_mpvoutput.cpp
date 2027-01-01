@@ -550,6 +550,9 @@ private Q_SLOTS:
         QTRY_COMPARE(value("videoDecision"), "tone-map");
         QTRY_VERIFY(item->decodedWidth() > 0 && item->position() > 0.2);
         QCOMPARE(item->playbackStat("videoTransfer").toString(), "pq");
+        QCOMPARE(item->sourceVideo().value("transfer").toString(), "pq");
+        QVERIFY(!item->sourceVideo().value("codec").toString().isEmpty());
+        QVERIFY(item->sourceVideo().value("height").toInt() > 0);
         QCOMPARE(item->getProperty("dither").toString(), "fruit");
         QCOMPARE(item->getProperty("target-trc").toString(), "bt.1886");
         item->applyPlaybackProfile();
@@ -557,6 +560,7 @@ private Q_SLOTS:
         QTRY_COMPARE(item->getProperty("dither").toString(), "fruit");
         QTRY_COMPARE(item->getProperty("target-prim").toString(), "bt.709");
         item->loadFile(sdr);
+        QVERIFY(item->sourceVideo().isEmpty());
         QTRY_COMPARE(value("videoDecision"), "sdr-source");
         QCOMPARE(item->getProperty("target-trc").toString(), "auto");
         QCOMPARE(item->getProperty("hdr-compute-peak"), QVariant(false));
@@ -564,6 +568,7 @@ private Q_SLOTS:
         QTRY_VERIFY(item->decodedWidth() > 0 && item->position() > 0.2);
         item->stopPlayback();
         QTRY_COMPARE(value("videoDecision"), "idle");
+        QTRY_VERIFY(item->sourceVideo().isEmpty());
         QVERIFY(errors.isEmpty());
     }
 };

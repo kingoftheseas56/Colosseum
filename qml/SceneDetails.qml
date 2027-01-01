@@ -19,7 +19,11 @@ FocusScope {
     readonly property var cast: faces.length ? faces : coordinator.knowledge.cast || []
     readonly property var song: coordinator.music.track?.title ? coordinator.music.track
                                                              : coordinator.knowledge.track || ({})
-    readonly property var notes: coordinator.knowledge.facts || []
+    property string sourceDetails: ""
+    readonly property var notes: {
+        const facts = coordinator.knowledge.facts || []
+        return sourceDetails ? [{text: qsTr("Now playing") + " · " + sourceDetails}].concat(facts) : facts
+    }
     // Only timed credits and frame matches can claim a place in this scene.
     property string titleId
     property var catalogue: []

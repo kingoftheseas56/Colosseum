@@ -148,6 +148,8 @@ public:
 
     Q_PROPERTY(int decodedHeight READ decodedHeight NOTIFY decodedDimensionsChanged)
     int decodedHeight() const;
+    Q_PROPERTY(QVariantMap sourceVideo READ sourceVideo NOTIFY sourceVideoChanged)
+    QVariantMap sourceVideo() const { return m_sourceVideo; }
 
     Q_PROPERTY(double cacheTime READ cacheTime NOTIFY cacheTimeChanged)
     double cacheTime() const;
@@ -275,6 +277,7 @@ Q_SIGNALS:
     void trackedSeekReply(quint64 requestSerial, bool success, quint64 loadGeneration,
                           quint64 observationFence);
     void videoReconfig();
+    void sourceVideoChanged();
     void decodedDimensionsChanged();
     // One aggregated stats map (mpv property names as keys) per requestPlaybackStatsAsync()
     // batch. Emitted once, only when every property of the batch has answered.
@@ -381,7 +384,8 @@ private:
     };
     std::shared_ptr<DecodeEvents> m_decodeEvents{std::make_shared<DecodeEvents>()};
     QThread *m_decodeWorker{nullptr}; // owned by MpvAbstractItem, outlives derived destructor
-    void setDecodedDimensions(int width, int height);
+    void setDecodedDimensions(int width, int height, const QVariantMap &source = {});
+    QVariantMap m_sourceVideo;
     int m_decodedWidth{0};
     int m_decodedHeight{0};
     QVariantList m_trackList;

@@ -516,16 +516,26 @@ void MpvItem::refreshDecodedDimensions()
     // The VO can retain its last frame for an audio-only replacement. Track
     // selection is a guard, not a source of either coordinate. Both coordinates
     // come from ONE native map: dw/dh are the documented dwidth/dheight aliases.
-    const bool hasVideo = !controller->getProperty(QStringLiteral("current-tracks/video")).toMap().isEmpty();
-    const auto params = hasVideo
+    const auto track = controller->getProperty(QStringLiteral("current-tracks/video")).toMap();
+    const auto params = !track.isEmpty()
         ? controller->getProperty(QStringLiteral("video-out-params")).toMap() : QVariantMap();
     const int width = params.value(QStringLiteral("dw")).toInt();
     const int height = params.value(QStringLiteral("dh")).toInt();
+    // Snapshot the source on reconfiguration. Display mode and renderer
+    // output can differ from the film, especially when mapping HDR to SDR.
+    QVariantMap source;
+    if (width > 0 && height > 0) {
+        const auto video = controller->getProperty(QStringLiteral("video-params")).toMap();
+        const auto hardware = video.value("hw-pixelformat").toString();
+        source = {{"width", video.value("w")}, {"height", video.value("h")},
+                  {"codec", track.value("codec")}, {"transfer", video.value("gamma")},
+                  {"pixelFormat", hardware.isEmpty() ? video.value("pixelformat").toString() : hardware}};
+    }
     const auto generation = state.generation;
-    QMetaObject::invokeMethod(this, [this, generation, width, height] {
+    QMetaObject::invokeMethod(this, [this, generation, width, height, source] {
         if (generation == m_decodeGeneration)
             setDecodedDimensions(width > 0 && height > 0 ? width : 0,
-                                 width > 0 && height > 0 ? height : 0);
+                                 width > 0 && height > 0 ? height : 0, source);
     }, Qt::QueuedConnection);
 }
 
@@ -706,13 +716,17 @@ void MpvItem::emitNativePlaybackEvent(const QString &kind, qint64 entryId,
     }, Qt::QueuedConnection);
 }
 
-void MpvItem::setDecodedDimensions(int width, int height)
+void MpvItem::setDecodedDimensions(int width, int height, const QVariantMap &source)
 {
-    if (m_decodedWidth == width && m_decodedHeight == height)
-        return;
+    const bool resized = m_decodedWidth != width || m_decodedHeight != height;
     m_decodedWidth = width;
     m_decodedHeight = height;
-    Q_EMIT decodedDimensionsChanged();
+    if (m_sourceVideo != source) {
+        m_sourceVideo = source;
+        Q_EMIT sourceVideoChanged();
+    }
+    if (resized)
+        Q_EMIT decodedDimensionsChanged();
 }
 
 void MpvItem::onPropertyChanged(const QString &property, const QVariant &value)

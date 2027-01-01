@@ -4823,20 +4823,51 @@ Item {
     }
     // The facts line — episode/season, name, year, runtime, ends clock. NO rating
     // (Hemanth veto 2026-07-20: "I don't want to see the imdb rating of that episode").
-    function pauseFactsLine() {
+    function titleFacts(includeEnd) {
         var parts = []
         // S/E + episode name: prefer the producer's loader line, else derive.
-        if (root.mediaLoadingLine.length) parts.push(root.mediaLoadingLine)
+        if (root.mediaLoadingLine.length) parts.push(includeEnd ? root.mediaLoadingLine
+            : root.mediaLoadingLine.replace(/^S(\d+)\s*·\s*E(\d+)/i, "S$1 E$2"))
         else {
             var m = String(root.mediaId || "").match(/^tt\d+:(\d+):(\d+)$/)
             if (m) parts.push("S" + m[1] + " E" + m[2])
             if (root.mediaEpisodeName.length) parts.push(root.mediaEpisodeName)
         }
-        if (root.mediaYear.length) parts.push(root.mediaYear)
-        if (mpv.duration > 0) parts.push(Math.round(mpv.duration / 60) + " min")
-        if (root.endsAtClock.length) parts.push("ends " + root.endsAtClock)
+        const year = includeEnd ? root.mediaYear : root.mediaYear.replace(/\s*[-–—]\s*$/, "")
+        if (year) parts.push(year)
+        if (mpv.duration > 0 && !root.mediaId.startsWith("iptv:"))
+            parts.push(mpv.duration < 60 ? Math.max(1, Math.round(mpv.duration)) + " s" : Math.round(mpv.duration / 60) + " min")
+        if (includeEnd && root.endsAtClock.length) parts.push("ends " + root.endsAtClock)
         return parts.join("  ·  ")
     }
+    function pauseFactsLine() {
+        return root.titleFacts(true)
+    }
+    // Describe the decoded source. A release name or a 10-bit surface alone
+    // cannot prove Dolby Vision, HDR10 or any other mastering format.
+    function sourceLine(video, audio) {
+        const parts = []
+        const w = Number(video.width), h = Number(video.height)
+        if (h > 0) parts.push(w === 3840 && h === 2160 ? "4K UHD" : h + "p")
+        if (video.transfer === "pq" || video.transfer === "smpte2084") parts.push("HDR (PQ)")
+        else if (video.transfer === "hlg") parts.push("HDR (HLG)")
+        const codec = String(video.codec || "").toLowerCase()
+        const names = {hevc: "HEVC", h264: "H.264", mpeg2video: "MPEG-2"}
+        if (codec) parts.push(names[codec] || codec.toUpperCase())
+        const format = String(video.pixelFormat || "").toLowerCase()
+        const depth = format.match(/^(?:yuva?(?:420|422|444)p|gbra?p|p[024])0?(9|10|12|14|16)(?:le|be)?$/)
+        if (depth) parts.push(depth[1] + "-bit")
+        else if (/^(?:nv12|nv21|yuvj?(?:420|422|444)p|gbrp)$/.test(format)) parts.push("8-bit")
+        if (audio) {
+            const ac = root.trackCodecLabel(audio)
+            const audioNames = {AC3: "Dolby Digital", EAC3: "Dolby Digital Plus", TRUEHD: "Dolby TrueHD"}
+            const sound = [audioNames[ac] || ac, audio.layout].filter(Boolean).join(" ")
+            if (sound) parts.push(sound)
+        }
+        return parts.join("  ·  ")
+    }
+    readonly property string titleSourceLine: root.cinemaHud && root.fileReady && mpv.decodedHeight > 0
+        ? root.sourceLine(mpv.sourceVideo || {}, root.selectedAudioRow()) : ""
     // mpvProperty can return an unavailable/error-wrapped QVariant that stringifies to
     // "QVariant(ErrorReturn, ...)" — never let that leak into the UI. Clean to "" instead.
     function mpvClean(key) {
@@ -5813,8 +5844,11 @@ Item {
             id: topGlass
             objectName: "theatreTopGlass"
             x: root.hudEdge; y: 16
-            width: Math.min(actionsGlass.baseWidth, Math.max(0, actionsGlass.x - x - 16))
-            height: 48
+            readonly property real available: Math.max(0, actionsGlass.x - x - 16)
+            readonly property bool hasInfo: root.cinemaHud && root.sceneAvailable && available >= 184
+            readonly property int paddingWidth: hasInfo ? 108 : 66
+            width: Math.min(available, Math.max(210, Math.ceil(titleStack.naturalWidth) + paddingWidth))
+            height: Math.max(48, titleStack.implicitHeight + 22)
             radius: 16
         }
         Pane {
@@ -5825,7 +5859,7 @@ Item {
             width: theatreTools.width + 16 + windowSpace
             x: root.hudWidth - root.hudEdge - width
             y: topGlass.y
-            height: topGlass.height
+            height: 48
             radius: topGlass.radius
             Rectangle {
                 visible: titleBarVerbs.visible
@@ -5884,7 +5918,7 @@ Item {
 
             Row {
                 id: identityRow
-                readonly property real titleLimit: Math.max(0, topGlass.width - 64 - (sceneButton.visible ? 36 : 0))
+                readonly property real titleLimit: Math.max(0, topGlass.width - topGlass.paddingWidth - titleStack.logoSpace)
                 anchors.left: parent.left
                 anchors.leftMargin: root.cinemaHud ? topGlass.x + 6 : tight ? 16 : 28
                 anchors.top: parent.top
@@ -5903,35 +5937,91 @@ Item {
                         root.backRequested()
                     }
                 }
-                Column {
+                Grid {
+                    id: titleStack
+                    readonly property real textWidth: Math.max(titleMark.visible ? 0 : titleName.implicitWidth,
+                                                                titleFactsText.implicitWidth, titleSource.implicitWidth)
+                    readonly property bool sideBySide: titleMark.visible && textWidth > 0
+                        && topGlass.available >= topGlass.paddingWidth + titleMark.width + 25 + Math.min(textWidth, 310)
+                    readonly property real logoSpace: sideBySide ? titleMark.width + 25 : 0
+                    readonly property real naturalWidth: Math.max(titleMark.visible ? titleMark.width : 0, textWidth + logoSpace)
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-                    Text {
-                        text: "NOW PLAYING"
-                        visible: !root.cinemaHud && !tight
-                        color: theme.inkDimmer
-                        font.family: theme.hud
-                        font.pixelSize: 10
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 2
+                    columns: sideBySide ? 3 : 1
+                    verticalItemAlignment: Grid.AlignVCenter
+                    columnSpacing: 12
+                    rowSpacing: 6
+                    Image {
+                        id: titleMark
+                        objectName: "theatreTitleLogo"
+                        source: root.cinemaHud && root.fileReady ? root.mediaLogo : ""
+                        sourceSize.height: 440
+                        asynchronous: true
+                        visible: status === Image.Ready && implicitHeight > 0
+                        height: root.compact ? 30 : 36
+                        width: Math.min(144, Math.max(0, topGlass.available - topGlass.paddingWidth),
+                                        implicitHeight > 0 ? Math.ceil(height * implicitWidth / implicitHeight) : 0)
+                        fillMode: Image.PreserveAspectFit
+                        mipmap: true
+                        Accessible.name: titleName.text
+                        Accessible.role: Accessible.Graphic
                     }
-                    Text {
-                        text: root.mediaTitle || mpv.mediaTitle
+                    Rectangle {
+                        visible: titleStack.sideBySide
+                        width: 1
+                        height: 30
                         color: theme.ink
-                        font.family: theme.hud
-                        font.pixelSize: root.cinemaHud ? 15 : tight ? 16 : 19
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                        width: Math.min(implicitWidth, root.cinemaHud ? identityRow.titleLimit : chrome.width * 0.5)
+                        opacity: 0.18
                     }
-                    Text {
-                        text: root.mediaSubtitle
-                        visible: text.length > 0 && !tight
-                        color: theme.inkDim
-                        font.family: theme.hud
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                        width: Math.min(implicitWidth, root.cinemaHud ? identityRow.titleLimit : chrome.width * 0.4)
+                    Column {
+                        spacing: root.cinemaHud ? 4 : 2
+                        Text {
+                            text: "NOW PLAYING"
+                            visible: !root.cinemaHud && !tight
+                            color: theme.inkDimmer
+                            font.family: theme.hud
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 2
+                        }
+                        Text {
+                            id: titleName
+                            objectName: "theatreTitleText"
+                            text: root.mediaTitle || mpv.mediaTitle
+                            textFormat: Text.PlainText
+                            visible: !titleMark.visible
+                            color: theme.ink
+                            font.family: theme.hud
+                            font.pixelSize: root.cinemaHud ? 15 : tight ? 16 : 19
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            width: Math.min(implicitWidth, root.cinemaHud ? identityRow.titleLimit : chrome.width * 0.5)
+                        }
+                        Text {
+                            id: titleFactsText
+                            objectName: "theatreTitleFacts"
+                            text: root.cinemaHud ? root.titleFacts(false) : root.mediaSubtitle
+                            textFormat: Text.PlainText
+                            visible: text.length > 0 && !tight
+                            color: titleMark.visible ? theme.ink : theme.inkDim
+                            font.family: theme.hud
+                            font.pixelSize: titleMark.visible ? 14 : 12
+                            font.weight: titleMark.visible ? Font.DemiBold : Font.Normal
+                            elide: Text.ElideRight
+                            width: Math.min(implicitWidth, root.cinemaHud ? identityRow.titleLimit : chrome.width * 0.4)
+                        }
+                        Text {
+                            id: titleSource
+                            objectName: "theatreTitleSource"
+                            text: root.titleSourceLine
+                            textFormat: Text.PlainText
+                            visible: text.length > 0
+                            color: theme.inkDim
+                            font.family: theme.hud
+                            font.pixelSize: 11
+                            font.features: ({ "tnum": 1 })
+                            elide: Text.ElideRight
+                            width: Math.min(implicitWidth, identityRow.titleLimit)
+                        }
                     }
                 }
             }
@@ -5939,7 +6029,7 @@ Item {
             RoundButton {
                 id: sceneButton
                 objectName: "theatreSceneButton"
-                visible: root.cinemaHud && root.sceneAvailable && topGlass.width >= 184
+                visible: topGlass.hasInfo
                 x: topGlass.x + topGlass.width - width - 6
                 y: topGlass.y + (topGlass.height - height) / 2
                 size: 38
@@ -7243,6 +7333,10 @@ Item {
                 if (root.streamRouteHash && typeof Stream !== "undefined" && Stream.streamUrl)
                     verified = String(Stream.streamUrl(root.streamRouteHash, root.streamRouteFileIdx))
                 item.glass = Qt.binding(function() { return root.cinemaHud })
+                item.sourceDetails = Qt.binding(function() {
+                    return [titleFactsText.truncated ? titleFactsText.text : "",
+                            titleSource.truncated ? root.titleSourceLine : ""].filter(Boolean).join("\n")
+                })
                 item.compact = Qt.binding(function() { return chrome.height < 480 })
                 item.vinylAvailable = Qt.binding(function() {
                     const win = root.playbackHost
