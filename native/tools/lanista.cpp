@@ -235,6 +235,33 @@ struct SessionSpec {
     bool trailerCapture = false;
 };
 
+// Recent entries reach the player as absolute paths. Resolve checkout fixtures
+// only in the isolated profile, keeping the checked-in seed portable.
+static bool copyRecentSeed(const QString& src, const QString& dst)
+{
+    QFile input(src);
+    if (!input.open(QIODevice::ReadOnly)) return false;
+    QByteArray data = input.readAll();
+    if (data.contains("@CHECKOUT@/")) {
+        auto seed = QJsonDocument::fromJson(data).object();
+        const auto prefix = QStringLiteral("@CHECKOUT@/");
+        auto entries = seed.value(QStringLiteral("items")).toArray();
+        if (entries.isEmpty()) return false;
+        for (qsizetype i = 0; i < entries.size(); ++i) {
+            auto entry = entries.at(i).toObject();
+            const auto path = entry.value(QStringLiteral("path")).toString();
+            if (!path.startsWith(prefix)) continue;
+            entry.insert(QStringLiteral("path"), QDir::current().absoluteFilePath(path.mid(prefix.size())));
+            entries[i] = entry;
+        }
+        seed.insert(QStringLiteral("items"), entries);
+        data = QJsonDocument(seed).toJson();
+    }
+    QFile output(dst);
+    return output.open(QIODevice::WriteOnly | QIODevice::NewOnly)
+        && output.write(data) == data.size() && output.flush();
+}
+
 static bool copyTree(const QString& srcDir, const QString& dstDir)
 {
     const QString sourceRoot = QFileInfo(srcDir).absoluteFilePath();
@@ -249,7 +276,9 @@ static bool copyTree(const QString& srcDir, const QString& dstDir)
             if (!QDir().mkpath(dst)) return false;
         } else {
             QDir().mkpath(QFileInfo(dst).absolutePath());
-            if (!QFile::copy(it.filePath(), dst)) return false;
+            if (rel == QStringLiteral("vault/open-recent.json")) {
+                if (!copyRecentSeed(it.filePath(), dst)) return false;
+            } else if (!QFile::copy(it.filePath(), dst)) return false;
         }
     }
     return true;

@@ -1,6 +1,6 @@
 {
   "name": "journey-play-video",
-  "comment": "Agent Visibility Phase 2, Slice J1-Video. Isolated tagged session on a unique pipe, seeded via tests/lanista_fixtures/journeys/play-video-v1/ (a TEST fixture, seedZooAdmitted:false \u00e2\u20ac\u201d never the daily app). Drives the SAME assembled-app entry point a user uses to reopen local media (taskbar Open Media -> Recent -> one-click reopen, Slice 9) into the production player, then asserts REAL decoded-frame dimensions (J1-Video-Seam's decodedWidth/decodedHeight/playerReady on qml/PlayerPage.qml's 'player' root) \u00e2\u20ac\u201d never FILE_LOADED, a route counter, or log text alone. The taskbar's native Open Media file picker is a separate OS surface Lanista cannot see (vault_launch_smoke.json), so this journey reaches the player via the recent-list route instead, which is real production code (win.reopenRecent -> win.openLocalMedia -> LocalLaunch.open, the exact function the native file dialog's onAccepted also calls). Step order note (ground-truthed 2026-08-14): every playback-state regression (pause/resume/back/replay) runs IMMEDIATELY after the core decoded-dims proof, BEFORE the slower localLaunchState/layout_verdict reads \u00e2\u20ac\u201d tests/fixtures/vault/media/tiny.mp4 is a ~2.7KB admission-probe fixture whose real playback duration is only a few seconds, and mpv's own onEndFile (natural end) unconditionally clears decodedWidth/decodedHeight/fileReady exactly like an error would; running the state-sensitive checks first keeps them inside the clip's real runway. layout_verdict runs last because player geometry does not depend on playback/EOF state.",
+  "comment": "Open the seeded 64x64 video twice through the desktop dock. Use a fresh tagged session with the tests/lanista_fixtures/journeys/play-video-v1/ seed from the checkout root. An empty ui-text-input focuses a visible enabled control without typing. Verify focus before activation. Open Recent uses the media shortcut context action. The one-second clip can end during a grab, so assert exact decoded dimensions at first readiness and routing and layout on replay.",
   "steps": [
     {
       "cmd": "ping",
@@ -52,8 +52,50 @@
       ]
     },
     {
+      "cmd": "ui-wait-for",
+      "label": "Local mode is available",
+      "payload": {
+        "object": "accountSignInContinueLocal",
+        "prop": "visible",
+        "value": true,
+        "timeout_ms": 15000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "cmd": "ui-text-input",
+      "label": "Focus accountSignInContinueLocal without typing",
+      "payload": {
+        "target": "accountSignInContinueLocal",
+        "text": ""
+      }
+    },
+    {
+      "cmd": "ui-wait-for",
+      "label": "accountSignInContinueLocal has keyboard focus",
+      "payload": {
+        "object": "accountSignInContinueLocal",
+        "prop": "activeFocus",
+        "value": true,
+        "timeout_ms": 15000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
+        }
+      ]
+    },
+    {
       "cmd": "ui-keypress",
-      "label": "dismiss onboarding with the focused local action",
+      "label": "Continue without an account",
       "payload": {
         "key": "Enter"
       }
@@ -99,34 +141,21 @@
       ]
     },
     {
-      "cmd": "ui-click",
-      "label": "open the taskbar dock",
+      "cmd": "ui-text-input",
+      "label": "Focus taskbarToggleAction without typing",
       "payload": {
-        "target": "colosseumTaskbarHomeButton"
+        "target": "taskbarToggleAction",
+        "text": ""
       }
     },
     {
-      "cmd": "ui-query",
-      "label": "settle the dock open (a real round-trip, no sleep)",
-      "payload": {
-        "object": "colosseumTaskbarHomeButton"
-      },
-      "expect": [
-        {
-          "path": "visible",
-          "op": "==",
-          "value": "true"
-        }
-      ]
-    },
-    {
       "cmd": "ui-wait-for",
-      "label": "the Open Media control has its final RowLayout width (ground-truthed race: right after bar.open flips true, taskbarOpenMedia briefly reports localRect 0x0 for one relayout pass before Layout.preferredWidth applies \u00e2\u20ac\u201d waiting on colosseumTaskbarHomeButton alone does not catch this, since it is a fixed sibling unaffected by taskbarOpenMedia's own layout pass)",
+      "label": "taskbarToggleAction has keyboard focus",
       "payload": {
-        "object": "taskbarOpenMedia",
-        "prop": "width",
-        "value": 46,
-        "timeout_ms": 3000
+        "object": "taskbarToggleAction",
+        "prop": "activeFocus",
+        "value": true,
+        "timeout_ms": 15000
       },
       "expect": [
         {
@@ -137,10 +166,59 @@
       ]
     },
     {
-      "cmd": "ui-click",
-      "label": "open the Recent panel via the disclosure caret",
+      "cmd": "ui-keypress",
+      "label": "Open the dock",
       "payload": {
-        "target": "openRecentDisclosure"
+        "key": "Enter"
+      }
+    },
+    {
+      "cmd": "ui-wait-for",
+      "label": "The dock offers Open Media",
+      "payload": {
+        "object": "dockShortcut_media",
+        "prop": "visible",
+        "value": true,
+        "timeout_ms": 15000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "cmd": "ui-text-input",
+      "label": "Focus dockShortcut_media without typing",
+      "payload": {
+        "target": "dockShortcut_media",
+        "text": ""
+      }
+    },
+    {
+      "cmd": "ui-wait-for",
+      "label": "dockShortcut_media has keyboard focus",
+      "payload": {
+        "object": "dockShortcut_media",
+        "prop": "activeFocus",
+        "value": true,
+        "timeout_ms": 15000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "cmd": "ui-keypress",
+      "label": "Open Recent from the media shortcut",
+      "payload": {
+        "key": "Shift+F10"
       }
     },
     {
@@ -179,7 +257,7 @@
     },
     {
       "cmd": "ui-query",
-      "label": "the recent panel is actually on screen before clicking into it",
+      "label": "The recent panel is on screen before keyboard activation",
       "payload": {
         "object": "openRecentPanel",
         "grab": {
@@ -200,10 +278,10 @@
       ]
     },
     {
-      "cmd": "ui-click",
-      "label": "reopen the seeded video (the same route the native picker's onAccepted uses)",
+      "cmd": "ui-keypress",
+      "label": "Reopen the focused video in Recent",
       "payload": {
-        "target": "openRecentRow_0"
+        "key": "Enter"
       }
     },
     {
@@ -302,6 +380,90 @@
       ]
     },
     {
+      "cmd": "qml-get",
+      "label": "Check playerAudioButton hasOutput",
+      "payload": {
+        "object": "playerAudioButton",
+        "props": [
+          "hasOutput"
+        ]
+      },
+      "expect": [
+        {
+          "path": "props.hasOutput",
+          "op": "==",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "cmd": "qml-get",
+      "label": "Check playerOutputStatus text",
+      "payload": {
+        "object": "playerOutputStatus",
+        "props": [
+          "text"
+        ]
+      },
+      "expect": [
+        {
+          "path": "props.text",
+          "op": "matches",
+          "value": "target|Target"
+        }
+      ]
+    },
+    {
+      "cmd": "qml-get",
+      "label": "Check playerMpv outputStatus",
+      "payload": {
+        "object": "playerMpv",
+        "props": [
+          "outputStatus"
+        ]
+      },
+      "expect": [
+        {
+          "path": "props.outputStatus",
+          "op": "exists"
+        }
+      ]
+    },
+    {
+      "cmd": "qml-get",
+      "label": "Check player hoverThumbBucket",
+      "payload": {
+        "object": "player",
+        "props": [
+          "hoverThumbBucket"
+        ]
+      },
+      "expect": [
+        {
+          "path": "props.hoverThumbBucket",
+          "op": "==",
+          "value": "-1"
+        }
+      ]
+    },
+    {
+      "cmd": "qml-get",
+      "label": "Check player hoverThumbUrl",
+      "payload": {
+        "object": "player",
+        "props": [
+          "hoverThumbUrl"
+        ]
+      },
+      "expect": [
+        {
+          "path": "props.hoverThumbUrl",
+          "op": "==",
+          "value": ""
+        }
+      ]
+    },
+    {
       "cmd": "ui-keypress",
       "label": "regression: pause (Space) \u00e2\u20ac\u201d playback hotkey, PlayerHotkeys.js Keys.onReleased -> togglePlayPause",
       "payload": {
@@ -381,13 +543,21 @@
       ]
     },
     {
-      "cmd": "ui-wait-for",
-      "label": "regression: replay \u00e2\u20ac\u201d the dock is still open (ground-truthed 2026-08-14: colosseumTaskbarHomeButton's onClicked is bar.open=!bar.open, a TOGGLE \u00e2\u20ac\u201d nothing in the pause/resume/back path ever closes the dock again after the original opening click, so re-clicking it here would CLOSE it instead of opening it; the earlier version of this step did exactly that and broke the replay leg. Wait on the dock's own state instead of re-toggling it blindly)",
+      "cmd": "ui-text-input",
+      "label": "Focus taskbarToggleAction without typing",
       "payload": {
-        "object": "colosseumTaskbar",
-        "prop": "open",
+        "target": "taskbarToggleAction",
+        "text": ""
+      }
+    },
+    {
+      "cmd": "ui-wait-for",
+      "label": "taskbarToggleAction has keyboard focus",
+      "payload": {
+        "object": "taskbarToggleAction",
+        "prop": "activeFocus",
         "value": true,
-        "timeout_ms": 3000
+        "timeout_ms": 15000
       },
       "expect": [
         {
@@ -396,15 +566,22 @@
           "value": "true"
         }
       ]
+    },
+    {
+      "cmd": "ui-keypress",
+      "label": "Open the dock",
+      "payload": {
+        "key": "Enter"
+      }
     },
     {
       "cmd": "ui-wait-for",
-      "label": "regression: replay \u00e2\u20ac\u201d the Open Media control has its final RowLayout width again",
+      "label": "The dock offers Open Media",
       "payload": {
-        "object": "taskbarOpenMedia",
-        "prop": "width",
-        "value": 46,
-        "timeout_ms": 3000
+        "object": "dockShortcut_media",
+        "prop": "visible",
+        "value": true,
+        "timeout_ms": 15000
       },
       "expect": [
         {
@@ -415,10 +592,35 @@
       ]
     },
     {
-      "cmd": "ui-click",
-      "label": "regression: replay \u00e2\u20ac\u201d open the Recent panel again",
+      "cmd": "ui-text-input",
+      "label": "Focus dockShortcut_media without typing",
       "payload": {
-        "target": "openRecentDisclosure"
+        "target": "dockShortcut_media",
+        "text": ""
+      }
+    },
+    {
+      "cmd": "ui-wait-for",
+      "label": "dockShortcut_media has keyboard focus",
+      "payload": {
+        "object": "dockShortcut_media",
+        "prop": "activeFocus",
+        "value": true,
+        "timeout_ms": 15000
+      },
+      "expect": [
+        {
+          "path": "matched",
+          "op": "==",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "cmd": "ui-keypress",
+      "label": "Open Recent from the media shortcut",
+      "payload": {
+        "key": "Shift+F10"
       }
     },
     {
@@ -470,10 +672,10 @@
       ]
     },
     {
-      "cmd": "ui-click",
-      "label": "regression: replay \u00e2\u20ac\u201d reopen the same recent row (existing session, Sessions.switchTo per win.reopenRecent's vaultId dedup \u00e2\u20ac\u201d warm resume, not a fresh route)",
+      "cmd": "ui-keypress",
+      "label": "Reopen the focused video in Recent",
       "payload": {
-        "target": "openRecentRow_0"
+        "key": "Enter"
       }
     },
     {
@@ -555,5 +757,11 @@
         "out": "artifacts/visibility-phase2/j1-play-video/layout.json"
       }
     }
+  ],
+  "covers": [
+    "native/tools/lanista.cpp",
+    "native/player/mpvitem.cpp",
+    "native/player/mpvitem.h",
+    "qml/PlayerOutputPanel.qml"
   ]
 }

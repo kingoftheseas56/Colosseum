@@ -13,7 +13,15 @@ def home_ready(app):
                 raise
             continue
         if visible["props"]["visible"]:
-            app.click(target)
+            # Offscreen Qt can report an active window with no active focus
+            # chain. Restore the isolated test window before sending keys.
+            if not app.desktop:
+                app.ask("window-set-state", {"state": "minimized"})
+                app.ask("window-set-state", {"state": "normal"})
+            app.ask("ui-text-input", {"target": target, "text": ""})
+            app.wait_for(target, "activeFocus", True)
+            app.ask("ui-keypress", {"key": "Enter"})
+            break
     app.wait_for("accountHost", "visible", False, timeout=30)
     app.wait_for("homePageFlickable", "visible", True)
     app.wait_for("homeWidgetCarousel", "visible", True)
