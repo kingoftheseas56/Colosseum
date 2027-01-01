@@ -27,10 +27,12 @@ Assert-Contains $ls 'signal cancelRequested()' "PlayerLoadingScreen must expose 
 Assert-Contains $ls '!logo.visible && root.title.length > 0' "Title must show only when the logo is absent (logo preferred)."
 Assert-Contains $ls 'toUpperCase()' "The episode line must be uppercased."
 
-# --- art decodes ONLY while active; Stremio shows the backdrop CLEAR (not blurred) ---
-Assert-Contains    $ls 'source: root.active ? root.backdropUrl : ""' "Backdrop must decode only while active."
+# Keep the backdrop through fade-out, then release it when hidden.
+Assert-Contains $ls 'opacity: active ? 1 : 0' "Activity must drive the loader fade."
+Assert-Contains $ls 'visible: opacity > 0.001' "The loader must hide when the fade finishes."
+Assert-Contains $ls 'source: (root.active || root.visible) ? root.backdropUrl : ""' "Keep the backdrop during fade-out and unload it once hidden."
 Assert-NotContains $ls 'blurEnabled'                                 "The Stremio backdrop must be shown clear, not blurred."
-Assert-Contains    $ls '300' "The loader must use a 300 ms opacity transition."
+Assert-Contains $ls 'Behavior on opacity { NumberAnimation { duration: 300;' "The loader must use a 300 ms opacity transition."
 
 # --- INDETERMINATE bar: a sweeping segment, and ABSOLUTELY no fabricated readiness numbers ---
 Assert-Contains    $ls 'loops: Animation.Infinite' "The bar must sweep continuously (indeterminate)."
