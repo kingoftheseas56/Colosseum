@@ -42,7 +42,23 @@ static awaitable<void> checkRanges(asio::io_context &io)
     fs::remove(dir / "1");
     fs::remove(dir);
     fs::remove(g_cache.root);
-    if (!engine.readers.empty() || engine.reads || engine.scheduled || engine.downloaded)
+    // Two verified islands separated by 16 missing MiB. No reader may
+    // bridge the gap, schedule a piece or alter the bitfield.
+    engine.plen = 1 << 20;
+    engine.npieces = 18;
+    engine.total = 18 * engine.plen;
+    engine.have.assign(18, 0);
+    engine.store.clear();
+    engine.store.resize(18);
+    engine.have[0] = engine.have[17] = 1;
+    engine.store[0] = std::make_shared<string>(engine.plen, 'h');
+    engine.store[17] = std::make_shared<string>(engine.plen, 'k');
+    const File movie{"movie", engine.total, 0};
+    const auto before = engine.have;
+    expect(co_await engine.previewRange(movie, engine.plen - 2, 4), "hh");
+    expect(co_await engine.previewRange(movie, 16 << 20, 4), "");
+    expect(co_await engine.previewRange(movie, 17 << 20, 4), "kkkk");
+    if (engine.have != before || !engine.readers.empty() || engine.reads || engine.scheduled || engine.downloaded)
         throw std::runtime_error("preview changed demand");
 }
 

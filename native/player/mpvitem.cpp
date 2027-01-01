@@ -1285,8 +1285,14 @@ void MpvItem::updateRefreshRate()
     const double fps = m_sourceVideo.value("containerFps").toDouble();
     if (!m_refreshWorker) m_refreshWorker = std::make_unique<RefreshWorker>();
     auto *worker = m_refreshWorker.get();
-    worker->pool.start([worker, enabled = m_matchRefreshRate, fullscreen, hwnd, fps] {
+    worker->pool.start([this, worker, enabled = m_matchRefreshRate, fullscreen, hwnd, fps] {
         worker->matcher.update(enabled, fullscreen, hwnd, fps);
+        const bool pending = worker->matcher.restorePending();
+        QMetaObject::invokeMethod(this, [this, pending] {
+            if (pending == m_refreshRestorePending) return;
+            m_refreshRestorePending = pending;
+            Q_EMIT outputStatusChanged();
+        }, Qt::QueuedConnection);
     });
 #endif
 }
@@ -1641,7 +1647,7 @@ void MpvItem::probeLocalProfiles()
     const auto suffix = QFileInfo(path).suffix().toLower();
     if (suffix != "mkv" && suffix != "mp4" && suffix != "m4v" && suffix != "ts")
         return;
-    const auto tool = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
+    const auto tool = findMediaTool(QStringLiteral("ffprobe"));
     if (tool.isEmpty() || !QFileInfo(path).isFile()) return;
     auto *probe = new QProcess(this);
     probe->setStandardInputFile(path);
@@ -2145,22 +2151,24 @@ QString MpvItem::gifOutputDirectory() const
 
 QString MpvItem::findFfmpeg()
 {
+    return findMediaTool(QStringLiteral("ffmpeg"));
+}
+
+QString MpvItem::findMediaTool(const QString &name)
+{
 #ifdef Q_OS_WIN
-    const QString exe = QStringLiteral("ffmpeg.exe");
+    const QString exe = name + QStringLiteral(".exe");
 #else
-    const QString exe = QStringLiteral("ffmpeg");
+    const QString exe = name;
 #endif
     const QString appPath = QCoreApplication::applicationDirPath();
     const QString local = QDir(appPath).filePath(exe);
-    if (QFileInfo::exists(local))
+    if (QFileInfo(local).isFile() && QFileInfo(local).isExecutable())
         return local;
     const QString tools = QDir(appPath).filePath(QStringLiteral("tools/") + exe);
-    if (QFileInfo::exists(tools))
+    if (QFileInfo(tools).isFile() && QFileInfo(tools).isExecutable())
         return tools;
-    const QString pathHit = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
-    if (!pathHit.isEmpty())
-        return pathHit;
-    return QString();
+    return QStandardPaths::findExecutable(exe);
 }
 
 void MpvItem::cleanGifTemp()

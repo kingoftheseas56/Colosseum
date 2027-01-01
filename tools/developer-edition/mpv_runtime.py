@@ -21,21 +21,23 @@ def check(path, expected):
         raise ValueError(f"mpv runtime mismatch at {path}, expected SHA-256 {expected}")
 
 
-def package_inputs(cache, pins):
+def package_inputs(cache, pins, *, build=None, process=None):
     approved = json.loads(pins.read_text(encoding="utf-8-sig"))
     if not isinstance(approved, dict):
         raise ValueError("Expected an approved DLL name to SHA-256 map")
-    sources = {}
+    sources = loaded_sources(build, process) if process is not None else {}
     for name, key in DLLS.items():
         value = approved.get(name)
         if not isinstance(value, str) or not re.fullmatch("[0-9a-fA-F]{64}", value):
             raise ValueError(f"Missing or invalid approved SHA-256 for {name}")
-        prefix = next((v for k, v in cache.items() if k.startswith(key + ":")), None)
-        if not prefix:
-            raise ValueError(f"Missing {key}")
-        source = Path(prefix) / "bin" / name
-        check(source, value.lower())
-        sources[name] = source
+        if process is None:
+            prefix = next((v for k, v in cache.items() if k.startswith(key + ":")), None)
+            if not prefix:
+                raise ValueError(f"Missing {key}")
+            sources[name] = Path(prefix) / "bin" / name
+        else:
+            check_shadow(build, name, sources[name], value.lower())
+        check(sources[name], value.lower())
     return sources, {name: approved[name].lower() for name in DLLS}
 
 
@@ -54,18 +56,29 @@ $p = Get-Process -Id {pid}
         encoding="utf-8-sig"))
 
 
-def parity(build, reference, process):
+def loaded_sources(build, process):
     if not (build / "colosseum-developer.exe").samefile(process["exe"]):
         raise ValueError("PID does not belong to the selected Developer Edition build")
+    sources = {}
     for name in DLLS:
         paths = [Path(p) for p in process["modules"] if Path(p).name.lower() == name.lower()]
         if len(paths) != 1:
             raise ValueError(f"Expected one loaded {name}, found {paths}")
+        sources[name] = paths[0]
+    return sources
+
+
+def check_shadow(build, name, loaded, expected):
+    local = build / name
+    if local.exists() and not local.samefile(loaded):
+        check(local, expected)
+
+
+def parity(build, reference, process):
+    for name, loaded in loaded_sources(build, process).items():
         expected = digest(reference / name)
-        local = build / name
-        if local.exists() and not local.samefile(paths[0]):
-            check(local, expected)
-        check(paths[0], expected)
+        check_shadow(build, name, loaded, expected)
+        check(loaded, expected)
 
 
 if __name__ == "__main__":

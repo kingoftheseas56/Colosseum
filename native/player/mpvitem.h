@@ -195,6 +195,8 @@ public:
     QVariantMap outputStatus() const {
         auto status = m_outputStatus;
         status.insert(m_displayStatus);
+        if (m_refreshRestorePending)
+            status.insert(QStringLiteral("refreshRestorePending"), true);
         return status;
     }
     Q_INVOKABLE void refreshDisplay();
@@ -297,6 +299,7 @@ private:
     QPointer<QWindow> m_displayHost;
     void updateRefreshRate();
     bool m_matchRefreshRate = false;
+    bool m_refreshRestorePending = false;
     QPointer<QWindow> m_refreshHost;
     std::unique_ptr<RefreshWorker> m_refreshWorker;
     quint64 m_displaySerial{0};
@@ -364,6 +367,7 @@ private:
     void cleanGifTemp();
 
 public:
+    static QString findMediaTool(const QString &name);
     static QString findFfmpeg();   // shared with SeekThumbnailer (exe dir -> tools/ -> PATH)
 
 private:

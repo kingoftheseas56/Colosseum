@@ -1272,7 +1272,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
     awaitable<string> previewRange(File f, i64 start, i64 limit) {
         string bytes;
         if (start < 0 || start >= f.length || limit <= 0 || limit > (16 << 20)
-            || plen > (16 << 20)) co_return bytes;
+            || plen <= 0 || plen > (16 << 20)) co_return bytes;
         const i64 end = f.offset + start + std::min(limit, f.length - start);
         i64 pos = f.offset + start;
         for (int reads = 0; pos < end && reads < 128; ++reads) {
@@ -1289,7 +1289,7 @@ struct Engine : std::enable_shared_from_this<Engine> {
                     return d;
                 });
             }
-            if (closed || !data || data->size() != size_t(pieceLen(int(i)))) break;
+            if (closed || !have[i] || !data || data->size() != size_t(pieceLen(int(i)))) break;
             const i64 n = std::min(end - pos, plen - pos % plen);
             bytes.append(*data, size_t(pos % plen), size_t(n));
             pos += n;
@@ -1923,7 +1923,11 @@ static awaitable<void> serve(tcp::socket sock) {
             co_return;
         }
         auto bytes = co_await owner->previewRange(owner->files[index], count(m[3]), count(m[4]));
-        if (bytes.empty()) { co_await reply(404, "{}"); co_return; }
+        const auto current = g_engines.find(key);
+        if (bytes.empty() || owner->closed || current == g_engines.end() || current->second != owner) {
+            co_await reply(404, "{}");
+            co_return;
+        }
         const string h = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: "
             + std::to_string(bytes.size()) + "\r\nConnection: close\r\n\r\n";
         const std::array<asio::const_buffer, 2> buffers{asio::buffer(h), asio::buffer(bytes)};

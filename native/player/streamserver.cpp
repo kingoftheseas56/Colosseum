@@ -295,6 +295,7 @@ StreamServer::StreamServer(quint16 servicePort, QObject *parent, const QString &
             StreamPreview::owner.clear();
     });
     connect(this, &StreamServer::streamReady, this, [this](const QString &url) {
+        ++StreamPreview::generation; // Even a reload of the same URL revokes outstanding reads.
         StreamPreview::active = QUrl(url);
         StreamPreview::owner = ready() ? this : nullptr;
     });

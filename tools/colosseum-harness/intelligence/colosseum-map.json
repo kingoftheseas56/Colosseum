@@ -908,6 +908,8 @@
         "subtitle tracks"
       ],
       "source_roots": [
+        "tools/developer-edition/mpv_runtime.py",
+        "tools/developer-edition/package_windows.py",
         "native/player",
         "native/player2",
         "qml/PlayerPage.qml",
@@ -1045,6 +1047,38 @@
       ],
       "ctests": [
         {
+          "name": "colosseum.player.refresh",
+          "labels": [
+            "unit",
+            "player"
+          ]
+        },
+        {
+          "name": "colosseum.player.source_profiles",
+          "labels": [
+            "unit",
+            "player"
+          ]
+        },
+        {
+          "name": "colosseum.player.mpv_runtime",
+          "labels": [
+            "unit",
+            "player"
+          ]
+        },
+        {
+          "name": "colosseum.qttest.mpvoutput",
+          "labels": [
+            "unit",
+            "qttest"
+          ]
+        },
+        {
+          "name": "colosseum.theatre.preview",
+          "labels": []
+        },
+        {
           "name": "colosseum.player1_runtime_recovery",
           "labels": [
             "unit",
@@ -1102,6 +1136,11 @@
         }
       ],
       "checks": [
+        "tests/mpvrefresh_test.cpp",
+        "tests/auto/player/source_profiles_test.cpp",
+        "tests/test_windows_mpv_runtime.py",
+        "tests/auto/player/tst_mpvoutput.cpp",
+        "tests/auto/player/preview/preview.cpp",
         "tests/test_player1_runtime_recovery_p0.ps1",
         "tests/test_video_source_handoff_p0.ps1",
         "tests/function0008_lanista_runtime.py",
@@ -10076,6 +10115,8 @@
         "playback retry"
       ],
       "source_roots": [
+        "qml/AudioMenu.qml",
+        "qml/PlayerOutputPanel.qml",
         "qml/PlayerPage.qml",
         "qml/PlayerLoadingScreen.qml",
         "qml/WatchPartyPanel.qml",
@@ -10145,6 +10186,13 @@
       ],
       "ctests": [
         {
+          "name": "colosseum.qml.player_output",
+          "labels": [
+            "qml",
+            "player"
+          ]
+        },
+        {
           "name": "colosseum.qttest.journey_play_video",
           "labels": [
             "unit",
@@ -10183,6 +10231,7 @@
         }
       ],
       "checks": [
+        "tests/auto/player/tst_player_output.qml",
         "tests/qml/tst_phone_player_gestures.qml",
         "tests/qml/tst_player_more_touch.qml",
         "tests/qml/tst_player_seek_touch.qml",
@@ -10216,6 +10265,8 @@
       ],
       "kind": "page",
       "qml_files": [
+        "qml/AudioMenu.qml",
+        "qml/PlayerOutputPanel.qml",
         "qml/PlayerPage.qml",
         "qml/PlayerLoadingScreen.qml",
         "qml/WatchPartyPanel.qml",
@@ -12135,6 +12186,7 @@
         "stream failfast"
       ],
       "source_roots": [
+        "native/streamengine/main.cpp",
         "native/player/streamserver.cpp",
         "native/player/streamserver.h",
         "native/player/streamserver_android.cpp",
@@ -12201,6 +12253,13 @@
       ],
       "ctests": [
         {
+          "name": "colosseum.streamengine.preview",
+          "labels": [
+            "unit",
+            "player"
+          ]
+        },
+        {
           "name": "colosseum.qttest.stream_server_failfast",
           "labels": [
             "unit",
@@ -12228,6 +12287,7 @@
         }
       ],
       "checks": [
+        "tests/auto/player/preview/cache_range.cpp",
         "tests/auto/player/tst_stream_server_failfast.cpp",
         "tests/auto/player/tst_nuvio_stream_backend.cpp",
         "tests/test_stream_engine_failfast.ps1",

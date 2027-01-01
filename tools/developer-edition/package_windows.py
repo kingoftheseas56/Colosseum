@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from mpv_runtime import check, package_inputs
+from mpv_runtime import check, loaded_paths, package_inputs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -16,16 +16,33 @@ sys.path.insert(0, str(HARNESS))
 from harness.runtime import qml_fingerprint
 
 
+def stage_mpv(cache, native, sources, pins):
+    if sources:
+        for name, source in sources.items():
+            shutil.copy2(source, native / name)
+            check(native / name, pins[name])
+        return
+    for lib in ("LIBMPV_PREFIX", "MPVQT_PREFIX"):
+        prefix = next(value for key, value in cache.items() if key.startswith(lib + ":"))
+        for dll in (Path(prefix) / "bin").glob("*.dll"):
+            shutil.copy2(dll, native)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--build", type=Path, default=ROOT / "native/build-msvc")
     parser.add_argument("--mpv-pins", type=Path,
                         help="Independently approved JSON SHA-256 map for libmpv-2.dll and MpvQt.dll")
+    parser.add_argument("--mpv-from-pid", type=int,
+                        help="Stage only the two pinned mpv DLLs loaded by this Developer Edition "
+                             "PID in place of SDK bin contents. Requires --mpv-pins.")
     parser.add_argument("--ffmpeg", type=Path, required=True, help="folder with FFmpeg and its DLLs")
     parser.add_argument("--webp-plugin", type=Path, help="qwebp.dll built for the same Qt kit")
     parser.add_argument("--software-gl", type=Path, help="optional Qt opengl32sw.dll fallback")
     args = parser.parse_args()
+    if args.mpv_from_pid is not None and (args.mpv_from_pid <= 0 or not args.mpv_pins):
+        parser.error("--mpv-from-pid requires a positive PID and --mpv-pins")
     stage = args.destination.resolve()
     build = args.build.resolve()
     cache = dict(line.split("=", 1) for line in
@@ -37,8 +54,13 @@ def main():
     if stage.exists() or stage.is_relative_to(ROOT):
         parser.error("Choose a new destination outside the source tree")
     try:
-        pins = package_inputs(cache, args.mpv_pins)[1] if args.mpv_pins else {}
-    except (OSError, ValueError) as error:
+        sources, pins = {}, {}
+        if args.mpv_from_pid is not None:
+            sources, pins = package_inputs(cache, args.mpv_pins, build=build,
+                                           process=loaded_paths(args.mpv_from_pid))
+        elif args.mpv_pins:
+            _, pins = package_inputs(cache, args.mpv_pins)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     qt = Path(cache["Qt6_DIR:PATH"]).parents[2]
     webp = args.webp_plugin or qt / "plugins/imageformats/qwebp.dll"
@@ -64,10 +86,7 @@ def main():
     for name in ("colosseum-developer.exe", "lanista.exe", "colosseum-nuvio-host.exe",
                  "colosseum-stream.exe", "qml-build.manifest"):
         shutil.copy2(build / name, native)
-    for lib in ("LIBMPV_PREFIX", "MPVQT_PREFIX"):
-        prefix = next(value for key, value in cache.items() if key.startswith(lib + ":"))
-        for dll in (Path(prefix) / "bin").glob("*.dll"):
-            shutil.copy2(dll, native)
+    stage_mpv(cache, native, sources, pins)
     for pattern in ("libcrypto-*.dll", "libssl-*.dll", "torrent-rasterbar.dll",
                     "boost_*.dll", "iconv-*.dll", "charset-*.dll"):
         for dll in build.glob(pattern):

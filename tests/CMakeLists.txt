@@ -1820,6 +1820,18 @@ foreach(_test IN ITEMS timing application preview)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
+add_executable(tst_mpvrefresh mpvrefresh_test.cpp)
+target_compile_features(tst_mpvrefresh PRIVATE cxx_std_17)
+add_test(NAME colosseum.player.refresh COMMAND tst_mpvrefresh)
+set_tests_properties(colosseum.player.refresh PROPERTIES LABELS "unit;player" TIMEOUT 20)
+
+add_executable(tst_source_profiles auto/player/source_profiles_test.cpp)
+target_include_directories(tst_source_profiles PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(tst_source_profiles PRIVATE Qt6::Core)
+add_test(NAME colosseum.player.source_profiles COMMAND tst_source_profiles)
+set_tests_properties(colosseum.player.source_profiles PROPERTIES LABELS "unit;player" TIMEOUT 20
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 add_executable(tst_mpvoutput
     auto/player/tst_mpvoutput.cpp
     "${COLOSSEUM_NATIVE_DIR}/player/mpvitem.cpp"
@@ -2067,6 +2079,13 @@ set_tests_properties(colosseum.qml.android_tooltip_foundation PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     TIMEOUT 120)
 add_executable(colosseum_qml_tests qml/quicktest_main.cpp)
+add_test(NAME colosseum.qml.player_output COMMAND colosseum_qml_tests -input
+    "${CMAKE_CURRENT_SOURCE_DIR}/auto/player/tst_player_output.qml")
+set_tests_properties(colosseum.qml.player_output PROPERTIES LABELS "qml;player" TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+if(UNIX AND NOT APPLE)
+    set_property(TEST colosseum.qml.player_output APPEND PROPERTY LABELS "requires-x11")
+endif()
 add_executable(vault_browse_restore_qml_tests qml/vault_browse_restore_main.cpp)
 target_compile_definitions(vault_browse_restore_qml_tests PRIVATE
     COLOSSEUM_VAULT_BROWSE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/qml/fixtures/VaultBrowseRestoreFixture.qml")
@@ -5130,11 +5149,18 @@ add_executable(tst_stream_server_failfast
     "${COLOSSEUM_NATIVE_DIR}/player/streamserver.h")
 target_include_directories(tst_stream_server_failfast PRIVATE "${COLOSSEUM_NATIVE_DIR}")
 target_link_libraries(tst_stream_server_failfast PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+# Windows stages a fresh executable and Qt DLLs per case. Allow for cold
+# process startup while keeping the hung-child assertions bounded at 3 s.
 target_compile_definitions(tst_stream_server_failfast PRIVATE
-    COLOSSEUM_STREAM_START_TIMEOUT_MS=500)
+    COLOSSEUM_STREAM_START_TIMEOUT_MS=$<IF:$<PLATFORM_ID:Windows>,1500,500>)
 add_dependencies(tst_stream_server_failfast fake_stream_engine)
 if(TARGET colosseum-stream)
     add_dependencies(tst_stream_server_failfast colosseum-stream)
+
+    add_executable(tst_preview_cache_range auto/player/preview/cache_range.cpp)
+    colosseum_stream_engine(tst_preview_cache_range)
+    add_test(NAME colosseum.streamengine.preview COMMAND tst_preview_cache_range)
+    set_tests_properties(colosseum.streamengine.preview PROPERTIES LABELS "unit;player" TIMEOUT 20)
 
     add_executable(tst_streamengine_recovery streamengine_recovery.cpp)
     colosseum_stream_engine(tst_streamengine_recovery)
@@ -6344,6 +6370,11 @@ target_link_libraries(vinyl_provider_lifecycle_test PRIVATE colosseum_vinyl_back
 target_compile_definitions(vinyl_provider_lifecycle_test PRIVATE
     VINYL_LIFECYCLE_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/vinyl-provider-lifecycle/provider.py")
 find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL 3.11)
+    add_test(NAME colosseum.player.mpv_runtime COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_windows_mpv_runtime.py")
+    set_tests_properties(colosseum.player.mpv_runtime PROPERTIES LABELS "unit;player" TIMEOUT 30)
+endif()
 if(Python3_Interpreter_FOUND)
     set_property(TEST colosseum.vinyl_source_pool colosseum.vinyl_recommendation_service APPEND PROPERTY ENVIRONMENT
         "COLOSSEUM_VINYL_PYTHON=${Python3_EXECUTABLE}")

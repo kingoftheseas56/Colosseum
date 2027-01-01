@@ -130,6 +130,8 @@ Item {
         return parts.join(" · ")
     }
     function outputSummary() {
+        if (status.refreshRestorePending)
+            return qsTr("Couldn’t restore refresh rate. Check display settings.")
         // Only readbacks belong here. A chosen policy or an HDR-capable
         // display says nothing about the current video target.
         const gamma = status.targetGamma

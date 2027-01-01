@@ -108,6 +108,7 @@ class Session {
     Driver driver;
     Device device;
     DEVMODEW original{}, applied{};
+    double attemptedFps = 0;
     bool owned = false, attempted = false;
 
     bool unchanged(const DEVMODEW &expected)
@@ -121,6 +122,7 @@ public:
     Session(const Session &) = delete;
     Session &operator=(const Session &) = delete;
     ~Session() { restore(); }
+    bool restorePending() const { return owned && !attempted; }
 
     bool restore()
     {
@@ -146,20 +148,28 @@ public:
         }
         const auto target = driver.target(host);
         // Never fight a manual change on repeated video reconfigurations.
-        if (attempted && target == device) return;
+        if (attempted && target == device) {
+            // Rounded and rational reports of the same cadence are common.
+            if (std::abs(fps - attemptedFps) < 0.005
+                || !unchanged(owned ? applied : original)) return;
+        }
+        const bool restoring = owned;
         if (!restore() || target.name.empty() || target.monitor.empty()) return;
+        // Restoring the previous screen can move the fullscreen window.
+        if (restoring && !(driver.target(host) == target)) return;
         device = target;
         if (!driver.current(device, original) || original.dmDisplayFrequency <= 1
             || (original.dmDisplayFlags & DM_INTERLACED)
             || !(original.dmFields & DM_DISPLAYFREQUENCY)) return;
 
         attempted = true;
+        attemptedFps = fps;
         DWORD best = original.dmDisplayFrequency;
         int score = rank(best, fps);
         if (score == 2) return;
         bool canRestore = false;
         for (const auto &mode : driver.modes(device)) {
-            if (!sameFormat(mode, original)) continue;
+            if (!(mode.dmFields & DM_DISPLAYFREQUENCY) || !sameFormat(mode, original)) continue;
             const auto hz = mode.dmDisplayFrequency;
             if (hz == original.dmDisplayFrequency) canRestore = true;
             const int quality = rank(hz, fps);
@@ -177,8 +187,7 @@ public:
         owned = true;
         if (!driver.change(device, applied, false) || !unchanged(applied)
             || !(driver.target(host) == device)) {
-            restore();
-            attempted = true;
+            if (restore()) attempted = true;
         }
     }
 };

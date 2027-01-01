@@ -69,6 +69,9 @@ TestCase {
         backend.outputStatus = {targetGamma: "bt.1886", audioOutput: "pcm"}
         compare(source.text, "Source  3840×2160 · HEVC · Dolby Vision P8 · eac3")
         compare(output.text, "Output  SDR target · PCM")
+        backend.outputStatus = {refreshRestorePending: true}
+        verify(output.text.includes("restore refresh rate"))
+        backend.outputStatus = {targetGamma: "bt.1886", audioOutput: "pcm"}
         compare(playback.text, "Dropped frames 0 · Cache 1.3 s · HW d3d11va")
         tryVerify(() => source.lineCount > 1 && playback.visible && playback.y >= source.y + source.height)
         panel.page = "formats"

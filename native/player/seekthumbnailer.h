@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <QCache>
 #include <QObject>
 #include <QProcess>
@@ -50,6 +51,9 @@ private:
     qint64 m_hover = -1;
     void requestBufferedFrame();
     void decodeBufferedFrame(quint64 ticket, const QUrl &source, qint64 bucket);
+    void readCached(qint64 offset, int limit, std::function<void(QByteArray)> next, bool optional = false);
+    void decodeBytes(QByteArray bytes, double cue = -1);
+    quint64 m_streamGeneration = 0;
     void stopBufferedFrame();
     class QNetworkReply *m_range = nullptr;
     QProcess *m_decoder = nullptr;

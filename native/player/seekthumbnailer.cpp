@@ -155,7 +155,7 @@ void SeekThumbnailer::request(const QUrl &source, double timeSec)
     // An absent stream bucket explicitly clears the previous hover. Never
     // approximate ranges from cacheTime or feed even loopback URLs to FFmpeg.
     if (!source.isLocalFile()) {
-        if (bucket != m_hover)
+        if (bucket != m_hover || m_streamGeneration != StreamPreview::generation)
             m_hoverPreview.clear();
         m_hover = bucket;
         const auto *hit = m_cache.object(bucket);
@@ -191,6 +191,7 @@ void SeekThumbnailer::requestBufferedFrame()
     const bool owned = !StreamPreview::endpoint(m_source).isEmpty();
     if (!owned && !isSignalConnected(QMetaMethod::fromSignal(&SeekThumbnailer::bufferedFrameRequested)))
         return;
+    m_streamGeneration = StreamPreview::generation;
     m_bufferedJob = m_hover;
     const QUrl source = m_source;
     ++m_ticket;
@@ -217,9 +218,153 @@ void SeekThumbnailer::stopBufferedFrame()
     }
 }
 
+namespace {
+// Read only the EBML levels needed for SeekHead -> Cues -> Cluster.
+// Never search payload bytes for magic numbers or allocate from a declared size.
+struct Element {
+    quint32 id = 0;
+    QByteArrayView body;
+    bool complete = false;
+};
+
+qint64 vint(QByteArrayView &input, bool id)
+{
+    if (input.empty() || !input.front()) return -1;
+    int mask = 128, length = 1;
+    while (!(input.front() & mask)) { mask >>= 1; ++length; }
+    if (length > input.size() || (id && length > 4)) return -1;
+    qint64 value = uchar(input.front()) & (id ? 255 : mask - 1);
+    for (int i = 1; i < length; ++i) value = value * 256 + uchar(input[i]);
+    input = input.sliced(length);
+    return value;
+}
+
+Element takeElement(QByteArrayView &input)
+{
+    const auto id = vint(input, true);
+    const auto size = vint(input, false);
+    if (id < 0 || size < 0) { input = {}; return {}; }
+    const auto body = input.first(qMin<qint64>(size, input.size()));
+    input = input.sliced(body.size());
+    return {quint32(id), body, body.size() == size};
+}
+
+qint64 number(QByteArrayView input, quint32 id)
+{
+    for (int i = 0; i < 64 && !input.empty(); ++i) {
+        const auto item = takeElement(input);
+        if (item.id != id) continue;
+        if (!item.complete || item.body.empty() || item.body.size() > 7) return -1;
+        qint64 value = 0;
+        for (char c : item.body) value = value * 256 + uchar(c);
+        return value;
+    }
+    return -1;
+}
+
+constexpr int indexLimit = 1 << 20;
+constexpr quint32 cuesId = 0x1c53bb6b;
+constexpr quint32 clusterId = 0x1f43b675;
+struct Matroska {
+    qint64 segment = 0, cues = -1, track = -1, scale = 1000000;
+    QByteArray header;
+
+    bool parse(QByteArrayView input)
+    {
+        input = input.first(qMin<qsizetype>(input.size(), indexLimit));
+        const auto original = input;
+        if (takeElement(input).id != 0x1a45dfa3) return false;
+        auto root = takeElement(input);
+        if (root.id != 0x18538067) return false;
+        segment = original.size() - input.size() - root.body.size();
+        auto children = root.body;
+        for (int i = 0; i < 128 && !children.empty(); ++i) {
+            const auto offset = root.body.size() - children.size();
+            auto item = takeElement(children);
+            if (item.id == clusterId) {
+                if (track <= 0 || cues < 0 || scale <= 0) return false;
+                header = original.first(segment + offset).toByteArray();
+                return true;
+            }
+            if (!item.complete) return false;
+            if (item.id == 0x1549a966) {
+                const auto ns = number(item.body, 0x2ad7b1);
+                if (ns >= 0) scale = ns;
+            } else if (item.id == 0x114d9b74 || item.id == 0x1654ae6b) {
+                for (int j = 0; j < 128 && !item.body.empty(); ++j) {
+                    const auto entry = takeElement(item.body);
+                    if (entry.id == 0x4dbb && number(entry.body, 0x53ab) == cuesId)
+                        cues = number(entry.body, 0x53ac);
+                    if (entry.id == 0xae && track < 0 && number(entry.body, 0x83) == 1)
+                        track = number(entry.body, 0xd7);
+                }
+            }
+        }
+        return false;
+    }
+
+    qint64 locate(QByteArrayView input, qint64 bucket, double &pts) const
+    {
+        auto index = takeElement(input);
+        if (index.id != cuesId) return -1;
+        for (int i = 0; i < 16384 && !index.body.empty(); ++i) {
+            auto point = takeElement(index.body);
+            if (point.id != 0xbb || !point.complete) continue;
+            const auto ticks = number(point.body, 0xb3);
+            const double time = double(ticks) * scale / 1e9;
+            if (ticks < 0 || time < bucket || time >= bucket + kBucketSecs) continue;
+            for (int j = 0; j < 64 && !point.body.empty(); ++j) {
+                const auto pos = takeElement(point.body);
+                if (pos.id != 0xb7 || number(pos.body, 0xf7) != track) continue;
+                const auto relative = number(pos.body, 0xf1);
+                if (relative < 0) return -1;
+                pts = time;
+                return segment + relative;
+            }
+        }
+        return -1;
+    }
+};
+}
+
 void SeekThumbnailer::decodeBufferedFrame(quint64 ticket, const QUrl &source, qint64 bucket)
 {
-    const auto url = StreamPreview::endpoint(source);
+    m_decodeTimeout.start(3000); // One deadline for prefix, optional index and cluster, and FFmpeg.
+    readCached(0, StreamPreview::maxBytes, [this, ticket, source, bucket](QByteArray prefix) {
+        Matroska mkv;
+        if (!bucket || !mkv.parse(prefix)) {
+            decodeBytes(prefix);
+            return;
+        }
+        auto follow = [this, ticket, source, bucket, mkv, prefix](QByteArray index) {
+            double pts = -1;
+            const auto offset = mkv.locate(index, bucket, pts);
+            if (offset < prefix.size()) {
+                decodeBytes(prefix);
+                return;
+            }
+            readCached(offset, 8 << 20, [this, ticket, source, mkv, pts](QByteArray cluster) {
+                QByteArrayView view(cluster);
+                if (takeElement(view).id != clusterId) {
+                    finishBufferedFrame(ticket, source, -1, {});
+                    return;
+                }
+                decodeBytes(mkv.header + cluster, pts);
+            });
+        };
+        const auto offset = mkv.segment + mkv.cues;
+        if (offset < prefix.size())
+            follow(prefix.mid(offset, indexLimit));
+        else
+            readCached(offset, indexLimit, follow, true);
+    });
+}
+
+void SeekThumbnailer::readCached(qint64 offset, int limit, std::function<void(QByteArray)> next, bool optional)
+{
+    const auto ticket = m_ticket;
+    const auto source = m_source;
+    const auto url = StreamPreview::endpoint(source, offset, limit);
     if (url.isEmpty()) {
         finishBufferedFrame(ticket, source, -1, {});
         return;
@@ -229,54 +374,78 @@ void SeekThumbnailer::decodeBufferedFrame(quint64 ticket, const QUrl &source, qi
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setRawHeader("Accept-Encoding", "identity");
-    m_decodeTimeout.start(3000);
     m_range = manager->get(request);
-    m_range->setReadBufferSize(StreamPreview::maxBytes + 1);
-    connect(m_range, &QNetworkReply::readyRead, this, [this] {
-        if (m_range->bytesAvailable() > StreamPreview::maxBytes)
+    m_range->setReadBufferSize(limit + 1);
+    connect(m_range, &QNetworkReply::readyRead, this, [this, limit] {
+        if (m_range->bytesAvailable() > limit)
             m_range->abort();
     });
-    connect(m_range, &QNetworkReply::finished, this, [this, ticket, source, bucket, url] {
+    connect(m_range, &QNetworkReply::finished, this, [=, this] {
         auto *reply = m_range;
         m_range = nullptr;
         reply->manager()->deleteLater();
         const auto size = reply->bytesAvailable();
-        const auto ffmpeg = MpvItem::findFfmpeg();
-        if (reply->error() != QNetworkReply::NoError || reply->url() != url
-            || StreamPreview::endpoint(source) != url || ffmpeg.isEmpty()
-            || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200
-            || reply->rawHeader("Content-Type") != "application/octet-stream"
-            || size <= 0 || size > StreamPreview::maxBytes
-            || reply->rawHeader("Content-Length").toLongLong() != size) {
+        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (ticket != m_ticket || m_hover != m_bufferedJob || reply->url() != url
+            || StreamPreview::generation != m_streamGeneration
+            || StreamPreview::endpoint(source, offset, limit) != url) {
             finishBufferedFrame(ticket, source, -1, {});
-            return;
+        } else if (optional && status == 404) {
+            next({}); // No cached index. Keep the original prefix decoder available.
+        } else if (reply->error() != QNetworkReply::NoError || status != 200
+            || reply->rawHeader("Content-Type") != "application/octet-stream"
+            || size <= 0 || size > limit || reply->rawHeader("Content-Length").toLongLong() != size) {
+            finishBufferedFrame(ticket, source, -1, {});
+        } else {
+            next(reply->readAll());
         }
-        // FFmpeg receives bytes only. Even a playlist or external track in
-        // the torrent cannot open another file or network protocol.
-        m_decoder = new QProcess(this);
-        connect(m_decoder, &QProcess::errorOccurred, this, [this, ticket, source](QProcess::ProcessError e) {
-            if (e == QProcess::FailedToStart)
-                finishBufferedFrame(ticket, source, -1, {});
-        });
-        connect(m_decoder, &QProcess::finished, this, [this, ticket, source, url](int code, QProcess::ExitStatus status) {
-            const auto log = QString::fromUtf8(m_decoder->readAllStandardError());
-            static const QRegularExpression timestamp(QStringLiteral(
-                "\\[Parsed_showinfo_[^\\]]+\\]\\s+n:\\s*0\\s+pts:\\s*-?\\d+\\s+pts_time:([0-9.eE+-]+)"));
-            bool ok = false;
-            const double pts = timestamp.match(log).captured(1).toDouble(&ok);
-            QImage frame;
-            if (ok && !code && status == QProcess::NormalExit && StreamPreview::endpoint(source) == url)
-                frame.loadFromData(m_decoder->readAllStandardOutput(), "JPEG");
-            finishBufferedFrame(ticket, source, pts, frame);
-        });
-        const QString filter = QStringLiteral("select=gte(t\\,%1),scale=320:240:force_original_aspect_ratio=decrease,showinfo").arg(bucket);
-        m_decoder->start(ffmpeg, {"-hide_banner", "-nostats", "-nostdin", "-xerror",
-            "-protocol_whitelist", "pipe", "-format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
-            "-threads", "2", "-max_pixels", "16777216", "-i", "pipe:0", "-map", "0:V:0",
-            "-frames:v", "1", "-vf", filter, "-fps_mode", "passthrough", "-f", "mjpeg", "pipe:1"});
-        m_decoder->write(reply->readAll());
-        m_decoder->closeWriteChannel();
     });
+}
+
+void SeekThumbnailer::decodeBytes(QByteArray bytes, double cue)
+{
+    const auto ticket = m_ticket;
+    const auto source = m_source;
+    const auto bucket = m_bufferedJob;
+    const auto ffmpeg = MpvItem::findFfmpeg();
+    if (ffmpeg.isEmpty()) {
+        finishBufferedFrame(ticket, source, -1, {});
+        return;
+    }
+    // FFmpeg receives bytes only. Even a playlist or external track in
+    // the torrent cannot open another file or network protocol.
+    m_decoder = new QProcess(this);
+    connect(m_decoder, &QProcess::errorOccurred, this, [this, ticket, source](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            finishBufferedFrame(ticket, source, -1, {});
+    });
+    connect(m_decoder, &QProcess::finished, this, [this, ticket, source, cue](int code, QProcess::ExitStatus status) {
+        const auto log = QString::fromUtf8(m_decoder->readAllStandardError());
+        static const QRegularExpression timestamp(QStringLiteral(
+            "\\[Parsed_showinfo_[^\\]]+\\]\\s+n:\\s*0\\s+pts:\\s*(-?\\d+)\\s+pts_time:[^\\r\\n]*?iskey:([01])"));
+        bool ok = false;
+        const auto match = timestamp.match(log);
+        // showinfo rounds pts_time for long movies. Read integer microseconds instead.
+        const double pts = match.captured(1).toLongLong(&ok) / 1e6;
+        QImage frame;
+        if (ok && !code && status == QProcess::NormalExit && !StreamPreview::endpoint(source).isEmpty()
+            && m_streamGeneration == StreamPreview::generation
+            && (cue < 0 || (std::abs(pts - cue) < 0.000002 && match.captured(2) == "1")))
+            frame.loadFromData(m_decoder->readAllStandardOutput(), "JPEG");
+        finishBufferedFrame(ticket, source, pts, frame);
+    });
+    const QString filter = QStringLiteral("select=%1gte(t\\,%2),scale=320:240:force_original_aspect_ratio=decrease,"
+                                          "settb=1/1000000,showinfo")
+        .arg(cue < 0 ? "" : "key*").arg(bucket);
+    QStringList args{"-hide_banner", "-nostats", "-nostdin", "-xerror",
+        "-protocol_whitelist", "pipe", "-format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
+        "-threads", "2", "-max_pixels", "16777216", "-i", "pipe:0", "-map", "0:V:0",
+        "-frames:v", "1", "-vf", filter, "-fps_mode", "passthrough", "-f", "mjpeg", "pipe:1"};
+    if (cue >= 0)
+        args.prepend("-copyts"); // Preserve the late cluster's absolute presentation time.
+    m_decoder->start(ffmpeg, args);
+    m_decoder->write(bytes);
+    m_decoder->closeWriteChannel();
 }
 
 void SeekThumbnailer::finishBufferedFrame(quint64 ticket, const QUrl &source, double pts, const QImage &frame)
