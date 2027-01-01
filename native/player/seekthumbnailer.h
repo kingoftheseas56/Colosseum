@@ -25,7 +25,13 @@ public:
     Q_INVOKABLE void sample(QQuickItem *video, const QUrl &source, double timeSec, bool nativeSurface = false);
     Q_INVOKABLE void sampleGlass(QQuickItem *video, const QUrl &source, bool nativeSurface);
 
+    // Native decoder only. Complete each request on this object's thread,
+    // with a null image on a miss. Use the decoded presentation timestamp (seconds), at most 320x240.
+    void finishBufferedFrame(quint64 ticket, const QUrl &source, double pts, const QImage &frame);
+
 Q_SIGNALS:
+    // Only read already resident data. Never seek playback or fetch a missing range.
+    void bufferedFrameRequested(quint64 ticket, const QUrl &source, qint64 bucketSec);
     void thumbReady(double bucketSec, const QString &imageUrl);
     void glassReady(const QUrl &source, const QString &imageUrl);
 
@@ -42,6 +48,15 @@ private:
     QSharedPointer<QQuickItemGrabResult> m_capture;
     quint64 m_sampleGeneration = 0;
     qint64 m_hover = -1;
+    void requestBufferedFrame();
+    void decodeBufferedFrame(quint64 ticket, const QUrl &source, qint64 bucket);
+    void stopBufferedFrame();
+    class QNetworkReply *m_range = nullptr;
+    QProcess *m_decoder = nullptr;
+    QTimer m_decodeTimeout;
+    quint64 m_ticket = 0;
+    qint64 m_bufferedJob = -1;
+    QString m_hoverPreview; // Transient, never competes with watched frames.
     QUrl m_source;
     QCache<qint64, QString> m_cache { 128 };
     QProcess *m_proc = nullptr;

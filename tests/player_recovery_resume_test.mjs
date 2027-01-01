@@ -63,6 +63,7 @@ function session({ paused = false, visible = true, direct = false } = {}) {
     syncWatchPartyPlayerObservation: noop, activityDiscontinuity: noop,
     finishStartingIfPlaybackAdvanced: noop,
     clamp: (value, min, max) => Math.max(min, Math.min(max, value)),
+    cancelUpNext: noop, fetchSubtitles: noop, maybeHydrateContext: noop,
     clearAbLoop: noop, cancelSleepTimer: noop, resetSkipSegments: noop,
     resetTrackAutomation: noop, sendTraktPlayback: noop,
     requestAudioPlayback: noop,
@@ -77,6 +78,7 @@ function session({ paused = false, visible = true, direct = false } = {}) {
   const context = vm.createContext({
     root, mpv, visible, Date: { now: () => now }, console: { info: noop, log: noop },
     Qt: { platform: { os: 'linux' } }, PlatformRuntime: { android: false },
+    DirectSourcePolicy: { admitProviderUrl: url => url, copyHeaders: headers => ({ ...headers }) },
     Stream: { play: () => calls.push('stream-play'), unwatchStats: noop },
     streamWatchdog: { restart: () => calls.push('watchdog-start'), stop: () => calls.push('watchdog-stop') },
     seekSettleGuard: { restart: noop },
@@ -87,7 +89,7 @@ function session({ paused = false, visible = true, direct = false } = {}) {
     'shouldSkipResumePrompt', 'prepareResumeChoice', 'armPlaybackAfterResumeChoice',
     'startOverFromResumeChoice', 'playUrl', 'resetRecoveryResume', 'prepareRecoveryResume',
     'seekTo', 'markStreamDead', 'isStreamDead', 'streamCandidateKey', 'pickAnotherStream', 'nextPlayableStreamIndex',
-    'clearActiveDirectHeaders', 'reloadActiveDirectSource',
+    'clearActiveDirectHeaders', 'reloadActiveDirectSource', 'playRemoteUrl', 'loadDirectStreamUrl',
     'recoveryPauseIntent', 'clearStreamRouteRestore',
   ]) {
     const marker = `function ${name}(`;
@@ -136,6 +138,30 @@ test('repeated failure while reopening does not overwrite the recovery target wi
   s.root.retryCurrentStream();
   s.reload();
   assert.equal(s.mpv.position, 120);
+});
+
+test('each arriving title gets one same-URL reconnect after temporary network loss', () => {
+  const s = session({ direct: true });
+  const loads = [];
+  s.mpv.loadSource = (url, headers) => { loads.push([url, headers.Referer]); s.mpv.position = 0; };
+  for (const id of ['first', 'second']) {
+    const url = 'https://fixture.invalid/' + id;
+    const headers = { Referer: url + '/origin' };
+    s.root.playRemoteUrl({ id, title: id, streamUrl: url, headers });
+    s.loaded();
+    s.root.starting = false;
+    s.mpv.position = 120;
+    s.mpv.pause = true;
+    s.root.handlePlaybackFailure('network');
+    assert.deepEqual(loads.splice(0), [[url, headers.Referer], [url, headers.Referer]]);
+    s.loaded();
+    assert.equal(s.mpv.position, 120);
+    assert.equal(s.mpv.pause, true);
+    assert.equal(s.root.mediaId, id);
+    s.root.handlePlaybackFailure('network');
+    assert.equal(s.root.errored, true);
+    assert.equal(loads.length, 0);
+  }
 });
 
 test('direct-URL reconnect preserves playback position', () => {

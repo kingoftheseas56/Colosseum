@@ -2,6 +2,8 @@
 setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
 
+if /i "%~1"=="--check-mpv-parity" goto :mpv_parity
+
 set "COLOSSEUM_DEV_REBUILD="
 set "COLOSSEUM_DEV_BUILD_ONLY="
 set "COLOSSEUM_DEV_CONFIGURE_ONLY="
@@ -11,7 +13,7 @@ if /i "%~1"=="--build-only" set "COLOSSEUM_DEV_BUILD_ONLY=1"
 if /i "%~1"=="--configure-only" set "COLOSSEUM_DEV_CONFIGURE_ONLY=1"
 if /i "%~1"=="--harness-build-targets" set "COLOSSEUM_DEV_SCOPED_BUILD=1"
 if not "%~1"=="" if not defined COLOSSEUM_DEV_REBUILD if not defined COLOSSEUM_DEV_BUILD_ONLY if not defined COLOSSEUM_DEV_CONFIGURE_ONLY if not defined COLOSSEUM_DEV_SCOPED_BUILD (
-  echo Usage: dev.bat [--build-only ^| --rebuild ^| --configure-only] 1>&2
+  echo Usage: dev.bat [--build-only ^| --rebuild ^| --configure-only ^| --check-mpv-parity reference-dir pid] 1>&2
   exit /b 2
 )
 
@@ -78,6 +80,13 @@ if not defined COLOSSEUM_DEV_REBUILD if defined COLOSSEUM_LIVEPP_SDK (
 )
 echo QML and JavaScript reload on save.
 "%COLOSSEUM_DEV_BUILD_DIR%\colosseum-developer.exe" "%~dp0qml\Main.qml"
+exit /b %ERRORLEVEL%
+
+:mpv_parity
+if not defined COLOSSEUM_DEV_BUILD_DIR set "COLOSSEUM_DEV_BUILD_DIR=native\build-msvc"
+if "%~2"=="" exit /b 2
+if "%~3"=="" exit /b 2
+python "%~dp0tools\developer-edition\mpv_runtime.py" "%COLOSSEUM_DEV_BUILD_DIR%" "%~2" "%~3"
 exit /b %ERRORLEVEL%
 
 :build_targets

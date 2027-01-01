@@ -72,6 +72,13 @@ class Overrides {
     QString error;
 
 public:
+    void checkSavedDevice(const QVariantMap &devices)
+    {
+        auto saved = original.find("audio-device");
+        if (saved != original.end() && !devices.contains(saved.value()))
+            saved.value() = "auto";
+    }
+
     template<class IO>
     QString update(IO &io, const Options &wanted)
     {
@@ -243,17 +250,30 @@ public:
         }
         result["devices"] = devices;
         const bool named = devices.contains(request.device);
+        const bool lost = !named && !request.device.isEmpty() && request.device != "auto"
+            && io.read("audio-device") == request.device;
         if (confirmed && (!named || io.read("audio-device") != request.device))
             deviceChanged = true;
         if (routePending) {
             // Never transfer an encoded stream to another endpoint.
-            if (ownsAudio && (!named || io.read("audio-device") != request.device))
+            QString parked;
+            if (ownsAudio && lost && loaded && io.read("aid").toInt() > 0) {
+                // Stop the encoded decoder before moving the route. Opening
+                // PCM on the vanished endpoint can leave mpv without an AO.
+                const auto track = io.read("aid");
+                if (io.write("aid", "no") && io.read("aid") == "no") {
+                    parked = track;
+                    clearAudio(io);
+                }
+            } else if (ownsAudio && (!named || io.read("audio-device") != request.device))
                 audio(io, loaded, false);
             const auto spdif = io.read("audio-spdif");
             if (!ownsAudio && !spdif.isNull() && spdif.isEmpty()) {
                 Options desired;
                 if (named)
                     desired.insert("audio-device", request.device);
+                if (lost)
+                    route.checkSavedDevice(devices);
                 const bool retrying = routeFailure == "restore-failed:audio-device";
                 routeFailure = route.update(io, desired);
                 // The endpoint may have been selected before we took over.
@@ -263,7 +283,12 @@ public:
                     && (!io.write("audio-device", "auto") || io.read("audio-device") != "auto"))
                     routeFailure = "restore-failed:audio-device";
                 routePending = !retrying && routeFailure == "restore-failed:audio-device";
+                if (lost && loaded && parked.isEmpty() && routeFailure.isEmpty())
+                    refreshPcm(io);
             }
+            if (!parked.isEmpty() && io.read("aid") == "no"
+                && (!io.write("aid", parked) || io.read("aid") != parked))
+                restoreTrack = parked;
         }
         const auto device = io.read("audio-device");
         const bool selected = named && routeFailure.isEmpty() && device == request.device;

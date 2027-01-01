@@ -1,6 +1,7 @@
 // MpvItem implementation — lifted 1:1 from KDE mpvqt's video-player example.
 #include "mpvitem.h"
 #include "mpvoutput.h"
+#include "mpvsourceprofiles.h"
 
 #include <MpvController>
 #include <QCoreApplication>
@@ -31,6 +32,14 @@
 #include "mpvproperties.h"
 #include "http_header_fields.h"
 #include "mpvdisplay.h"
+#include "mpvrefresh.h"
+
+class RefreshWorker {
+public:
+    RefreshWorker() { pool.setMaxThreadCount(1); }
+    MpvRefresh::Matcher matcher;
+    QThreadPool pool; // drains before matcher destruction
+};
 
 #ifdef COLOSSEUM_MPV_X11
 #include <QGuiApplication>
@@ -230,6 +239,8 @@ public:
         return mpv_command_async(m_client, forScene ? sceneReply : sampleReply, args) >= 0;
     }
 
+    bool adaptiveVideo = false;
+
     void watchOutput()
     {
         for (const char *key : {"current-vo", "current-gpu-context", "video-params/gamma", "video-target-params/gamma",
@@ -336,6 +347,9 @@ MpvItem::MpvItem(QQuickItem *parent)
     setPropertyAsync(QStringLiteral("volume"), 100, static_cast<int>(MpvItem::AsyncIds::SetVolume));
     getPropertyAsync(MpvProperties::self()->Volume, static_cast<int>(MpvItem::AsyncIds::GetVolume));
     m_gifTimer.setInterval(200);
+    connect(this, &QQuickItem::windowChanged, this, &MpvItem::updateRefreshRate);
+    connect(this, &QQuickItem::visibleChanged, this, &MpvItem::updateRefreshRate);
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] { setMatchRefreshRate(false); });
     connect(&m_gifTimer, &QTimer::timeout, this, &MpvItem::gifCaptureFrame);
 }
 
@@ -444,6 +458,7 @@ bool MpvItem::enableNativeVideo(QWindow *host)
                               Q_RETURN_ARG(bool, enabled), Q_ARG(QWindow *, host));
     if (enabled) {
         m_displayHost = host;
+        updateRefreshRate();
         connect(host, &QWindow::screenChanged, this, &MpvItem::refreshDisplay, Qt::UniqueConnection);
         refreshDisplay();
     }
@@ -457,10 +472,12 @@ void MpvItem::setNativeVideoPageVisible(bool visible)
 {
     if (m_nativeVideoWindow)
         m_nativeVideoWindow->setVisible(visible);
+    updateRefreshRate();
 }
 
 MpvItem::~MpvItem()
 {
+    setMatchRefreshRate(false);
     // Retire the target under the same lock held by direct native adapters.
     // No in-flight adapter can touch derived state after this scope exits.
     {
@@ -507,6 +524,40 @@ void MpvItem::setupConnections()
     }, Qt::QueuedConnection);
 }
 
+// File-local options expire with this entry, including on a switch to audio.
+// Only refine luma when mpv is already scaling a small hardware-backed SDR
+// frame. Leave chroma, output geometry and the HDR policy alone.
+static void adaptVideo(MpvOutput::Core core, const QVariantMap &video)
+{
+    const int w = video.value("w").toInt(), h = video.value("h").toInt();
+    const double fps = core.read("container-fps").toDouble();
+    const auto vo = core.read("current-vo");
+    const auto decoder = core.read("hwdec-current");
+    const bool light = w > 0 && w <= 1280 && h > 0 && h <= 720 && fps > 0 && fps <= 30
+        && video.value("gamma").toString() == "bt.1886"
+        && !video.value("hw-pixelformat").toString().isEmpty()
+        && (vo == "gpu" || vo == "gpu-next" || vo == "libmpv")
+        && (decoder == "d3d11va" || decoder == "vaapi" || decoder == "nvdec"
+            || decoder == "videotoolbox");
+    const QString scale = light ? QStringLiteral("bicubic_fast") : QStringLiteral("bilinear");
+    if (core.read("scale") != scale && !core.write("file-local-options/scale", scale))
+        qWarning() << "[player] could not set file-local scale" << scale;
+
+    // Budget one minute at the file average. Keep headroom for variable
+    // bitrate and never increase the existing 128 MiB forward limit.
+    if (core.read("demuxer-via-network") != "yes")
+        return;
+    const auto bytes = core.read("file-size").toLongLong();
+    const double seconds = core.read("duration").toDouble();
+    if (bytes <= 0 || !qIsFinite(seconds) || seconds <= 0)
+        return;
+    constexpr qint64 mib = 1024 * 1024;
+    const auto budget = qint64(qBound(32.0, bytes * 60.0 / seconds / mib, 128.0)) * mib;
+    if (budget < core.read("demuxer-max-bytes").toLongLong()
+        && !core.write("file-local-options/demuxer-max-bytes", QString::number(budget)))
+        qWarning() << "[player] could not limit file-local video cache";
+}
+
 void MpvItem::refreshDecodedDimensions()
 {
     const auto &state = *m_decodeEvents;
@@ -526,10 +577,19 @@ void MpvItem::refreshDecodedDimensions()
     QVariantMap source;
     if (width > 0 && height > 0) {
         const auto video = controller->getProperty(QStringLiteral("video-params")).toMap();
+        const auto *events = static_cast<PlaybackEvents *>(state.eventSource);
+        if (events && events->adaptiveVideo && !track.value("image").toBool()
+            && !track.value("albumart").toBool())
+            adaptVideo({controller->mpv()}, video);
         const auto hardware = video.value("hw-pixelformat").toString();
         source = {{"width", video.value("w")}, {"height", video.value("h")},
                   {"codec", track.value("codec")}, {"transfer", video.value("gamma")},
                   {"pixelFormat", hardware.isEmpty() ? video.value("pixelformat").toString() : hardware}};
+        if (!track.value("image").toBool() && !track.value("albumart").toBool())
+            source.insert("containerFps", controller->getProperty(QStringLiteral("container-fps")));
+        const int profile = track.value("dolby-vision-profile").toInt();
+        if (profile > 0)
+            source.insert("dolbyVisionProfile", profile);
     }
     const auto generation = state.generation;
     QMetaObject::invokeMethod(this, [this, generation, width, height, source] {
@@ -723,7 +783,12 @@ void MpvItem::setDecodedDimensions(int width, int height, const QVariantMap &sou
     m_decodedHeight = height;
     if (m_sourceVideo != source) {
         m_sourceVideo = source;
+        updateRefreshRate();
         Q_EMIT sourceVideoChanged();
+    }
+    if (!height && !m_playbackDiagnostics.isEmpty()) {
+        m_playbackDiagnostics.clear();
+        Q_EMIT playbackDiagnosticsChanged();
     }
     if (resized)
         Q_EMIT decodedDimensionsChanged();
@@ -832,9 +897,43 @@ void MpvItem::onAsyncReply(const QVariant &data, mpv_event event)
         m_statsBatchValues.insert(m_statsBatchProperties.at(replyId - batchBase), data);
         if (--m_statsBatchPending <= 0) {
             m_statsBatchPending = 0;
-            Q_EMIT playbackStatsReady(m_statsBatchValues);
+            const auto stats = m_statsBatchValues;
             m_statsBatchValues.clear();
             m_statsBatchProperties.clear();
+            if (m_statsGeneration != m_decodeGeneration || !m_decodedHeight)
+                return;
+            QVariantMap snapshot;
+            auto copy = [&](const char *field, const char *name) {
+                const auto value = stats.value(field);
+                if (value.isValid() && !value.isNull())
+                    snapshot.insert(name, value);
+            };
+            copy("frame-drop-count", "droppedFrames");
+            copy("demuxer-cache-duration", "cacheSeconds");
+            copy("hwdec-current", "hwdec");
+            const auto audio = stats.value("current-tracks/audio").toMap();
+            auto profile = [this](const QVariantMap &track) {
+                bool ok = false;
+                const int index = track.value("ff-index").toInt(&ok);
+                return ok ? m_streamProfiles.value(index) : QString();
+            };
+            const auto immersive = profile(audio);
+            const auto codec = audio.value("codec").toString().toUpper();
+            if (!codec.isEmpty())
+                snapshot["sourceAudio"] = immersive.isEmpty() ? codec : immersive + " (" + codec + ")";
+            const int dv = m_sourceVideo.value("dolbyVisionProfile").toInt();
+            const auto gamma = m_sourceVideo.value("transfer").toString();
+            if (dv > 0)
+                snapshot["sourceHdr"] = QStringLiteral("Dolby Vision P%1").arg(dv);
+            else if (profile(stats.value("current-tracks/video").toMap()) == "HDR10+")
+                snapshot["sourceHdr"] = QStringLiteral("HDR10+");
+            else if (MpvOutput::hdr(gamma))
+                snapshot["sourceHdr"] = QStringLiteral("HDR (%1)").arg(gamma.toUpper());
+            if (snapshot != m_playbackDiagnostics) {
+                m_playbackDiagnostics = snapshot;
+                Q_EMIT playbackDiagnosticsChanged();
+            }
+            Q_EMIT playbackStatsReady(stats);
         }
         return;
     }
@@ -1130,6 +1229,7 @@ void MpvItem::issueLoadFile(const QString &file)
 
 void MpvItem::stopPlayback()
 {
+    setDecodedDimensions(0, 0);
     clearServerSubtitles();
     command(QStringList() << QStringLiteral("stop"));
 }
@@ -1152,6 +1252,43 @@ void MpvItem::releaseVideoSurface()
 void MpvItem::restoreVideoSurface()
 {
     // MpvQt owns the desktop QQuickItem surface lifecycle.
+}
+
+void MpvItem::setMatchRefreshRate(bool enabled)
+{
+    m_matchRefreshRate = enabled;
+    updateRefreshRate();
+}
+
+void MpvItem::updateRefreshRate()
+{
+#ifdef Q_OS_WIN
+    if (!m_matchRefreshRate && !m_refreshWorker) return;
+    auto *host = m_displayHost ? m_displayHost.data() : static_cast<QWindow *>(window());
+    if (host != m_refreshHost) {
+        if (m_refreshHost) {
+            disconnect(m_refreshHost, &QWindow::visibilityChanged, this, &MpvItem::updateRefreshRate);
+            disconnect(m_refreshHost, &QWindow::screenChanged, this, &MpvItem::updateRefreshRate);
+        }
+        m_refreshHost = host;
+        if (host) {
+            connect(host, &QWindow::visibilityChanged, this, &MpvItem::updateRefreshRate);
+            connect(host, &QWindow::screenChanged, this, &MpvItem::updateRefreshRate);
+            connect(host, &QObject::destroyed, this, [this] {
+                if (!m_refreshHost) setMatchRefreshRate(false);
+            });
+        }
+    }
+    const bool fullscreen = host && host->handle() && host->visibility() == QWindow::FullScreen
+        && (m_nativeVideoWindow ? m_nativeVideoWindow->isVisible() : isVisible());
+    const auto hwnd = fullscreen ? quintptr(host->winId()) : 0;
+    const double fps = m_sourceVideo.value("containerFps").toDouble();
+    if (!m_refreshWorker) m_refreshWorker = std::make_unique<RefreshWorker>();
+    auto *worker = m_refreshWorker.get();
+    worker->pool.start([worker, enabled = m_matchRefreshRate, fullscreen, hwnd, fps] {
+        worker->matcher.update(enabled, fullscreen, hwnd, fps);
+    });
+#endif
 }
 
 void MpvItem::refreshDisplay()
@@ -1250,6 +1387,12 @@ void MpvItem::syncOutput()
 
 void MpvItem::applyPlaybackProfile()
 {
+    // Called before load. Keep the cheap baseline until VIDEO_RECONFIG.
+    const auto state = m_decodeEvents;
+    QMetaObject::invokeMethod(mpvController(), [state] {
+        if (auto *events = static_cast<PlaybackEvents *>(state->eventSource))
+            events->adaptiveVideo = true;
+    }, Qt::QueuedConnection);
     setProperty(QStringLiteral("scale"), QStringLiteral("bilinear"));
     setProperty(QStringLiteral("cscale"), QStringLiteral("bilinear"));
     setProperty(QStringLiteral("dscale"), QStringLiteral("bilinear"));
@@ -1484,14 +1627,50 @@ QVariant MpvItem::mpvProperty(const QString &name)
     return getProperty(key);
 }
 
+void MpvItem::probeLocalProfiles()
+{
+    if (!m_decodedHeight || m_profileGeneration == m_decodeGeneration)
+        return;
+    m_profileGeneration = m_decodeGeneration;
+    m_streamProfiles.clear();
+    // Optional, bounded sample for local files only. Feeding stdin avoids
+    // opening a second URL or following external playlist references.
+    if (!m_currentUrl.isLocalFile() || m_currentUrl.toLocalFile().startsWith("//"))
+        return;
+    const auto path = m_currentUrl.toLocalFile();
+    const auto suffix = QFileInfo(path).suffix().toLower();
+    if (suffix != "mkv" && suffix != "mp4" && suffix != "m4v" && suffix != "ts")
+        return;
+    const auto tool = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
+    if (tool.isEmpty() || !QFileInfo(path).isFile()) return;
+    auto *probe = new QProcess(this);
+    probe->setStandardInputFile(path);
+    probe->setStandardErrorFile(QProcess::nullDevice());
+    connect(probe, &QProcess::finished, this,
+            [this, probe, generation = m_decodeGeneration](int code, QProcess::ExitStatus status) {
+        probe->deleteLater();
+        if (generation == m_decodeGeneration && !code && status == QProcess::NormalExit)
+            m_streamProfiles = MpvSourceProfiles::parse(probe->readAllStandardOutput());
+    });
+    connect(probe, &QProcess::errorOccurred, probe, [probe](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) probe->deleteLater();
+    });
+    QTimer::singleShot(4000, probe, [probe] { if (probe->state() != QProcess::NotRunning) probe->kill(); });
+    probe->start(tool, {"-v", "error", "-protocol_whitelist", "pipe", "-format_whitelist",
+                        "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts", "-threads", "1",
+                        "-probesize", "4194304", "-analyzeduration", "2000000",
+                        "-read_intervals", "%+#48", "-show_entries",
+                        "stream=index,codec_name,profile:frame=stream_index:frame_side_data=side_data_type",
+                        "-of", "json", "pipe:0"});
+}
+
 void MpvItem::requestPlaybackStatsAsync()
 {
-    // The periodic stats-card batch. Same properties the card consumes via mpvProperty(),
-    // minus the two pause-card-only extras and minus `vo-drop-frame-count` (an mpv-invalid
-    // name the allowlist carries only for PlayerEngineP2 — see the comment above). Kept in
-    // deliberate lockstep with PlayerPage.applyPlaybackStats(): every key here must be a key
-    // that mapping consumes.
+    // Share one asynchronous batch between the stats overlay and output panel.
     static const QStringList statsBatchProperties = {
+        QStringLiteral("demuxer-cache-duration"),
+        QStringLiteral("current-tracks/audio"),
+        QStringLiteral("current-tracks/video"),
         QStringLiteral("video-bitrate"),
         QStringLiteral("audio-bitrate"),
         QStringLiteral("frame-drop-count"),
@@ -1508,6 +1687,8 @@ void MpvItem::requestPlaybackStatsAsync()
     if (m_statsBatchPending > 0)
         return;   // a batch is still landing; the next tick owns the fresher read
     m_statsBatchProperties = statsBatchProperties;
+    probeLocalProfiles();
+    m_statsGeneration = m_decodeGeneration;
     m_statsBatchValues.clear();
     m_statsBatchPending = statsBatchProperties.size();
     for (int i = 0; i < statsBatchProperties.size(); ++i) {

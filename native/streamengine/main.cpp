@@ -1267,6 +1267,37 @@ struct Engine : std::enable_shared_from_this<Engine> {
         co_return b;
     }
 
+    // A snapshot may stop at a hole. Never register a reader, select a piece,
+    // or let a damaged disk entry trigger the normal refetch path.
+    awaitable<string> previewRange(File f, i64 start, i64 limit) {
+        string bytes;
+        if (start < 0 || start >= f.length || limit <= 0 || limit > (16 << 20)
+            || plen > (16 << 20)) co_return bytes;
+        const i64 end = f.offset + start + std::min(limit, f.length - start);
+        i64 pos = f.offset + start;
+        for (int reads = 0; pos < end && reads < 128; ++reads) {
+            const auto i = size_t(pos / plen);
+            if (closed || !have[i]) break;
+            Blob data = store[i]; // published only after the whole piece passed SHA-1
+            if (!data && g_cache.open) {
+                const auto file = g_cache.dir(ih) / std::to_string(i);
+                const auto digest = hashes.substr(i * 20, 20);
+                const auto len = pieceLen(int(i));
+                data = co_await g_cache.onDisk([file, digest, len] {
+                    auto d = Cache::read(file, len);
+                    if (d && sha1(*d) != digest) d.reset();
+                    return d;
+                });
+            }
+            if (closed || !data || data->size() != size_t(pieceLen(int(i)))) break;
+            const i64 n = std::min(end - pos, plen - pos % plen);
+            bytes.append(*data, size_t(pos % plen), size_t(n));
+            pos += n;
+        }
+        if (closed) bytes.clear();
+        co_return bytes;
+    }
+
     void aim(int piece) {                      // fetch from where the players are, not from the start of the piece
         if (plen <= BIG_PIECE || !pieces[size_t(piece)]) return;
         int b = std::numeric_limits<int>::max();
@@ -1877,6 +1908,26 @@ static awaitable<void> serve(tcp::socket sock) {
         if (method == "POST" && std::regex_search(body, v, size)) { g_cache.wanted = v[1] == "null" ? -1 : std::stoll(v[1]); g_cache.trim(); }
         co_await reply(200, "{\"values\":{\"btMaxConnections\":" + std::to_string(g_connections) + ",\"cacheSize\":" +
             (g_cache.wanted < 0 ? string("null") : std::to_string(g_cache.wanted)) + "},\"success\":true}");
+        co_return;
+    }
+    // Deliberately outside the playback namespace, including on older engines.
+    static const std::regex preview(R"(^/preview/([0-9a-f]{40})/(\d{1,6})/(\d{1,15})/(\d{1,8})$)");
+    if (method == "GET" && std::regex_match(path, m, preview)) {
+        string key;
+        for (size_t i = 0; i < 40; i += 2) key += char(std::stoi(m[1].str().substr(i, 2), nullptr, 16));
+        const auto it = g_engines.find(key);
+        const auto index = size_t(count(m[2]));
+        const EngineP owner = it == g_engines.end() ? nullptr : it->second;
+        if (!owner || !owner->ready || owner->closed || index >= owner->files.size()) {
+            co_await reply(404, "{}");
+            co_return;
+        }
+        auto bytes = co_await owner->previewRange(owner->files[index], count(m[3]), count(m[4]));
+        if (bytes.empty()) { co_await reply(404, "{}"); co_return; }
+        const string h = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: "
+            + std::to_string(bytes.size()) + "\r\nConnection: close\r\n\r\n";
+        const std::array<asio::const_buffer, 2> buffers{asio::buffer(h), asio::buffer(bytes)};
+        co_await asio::async_write(*s, buffers, asio::cancel_after(2s, quiet));
         co_return;
     }
     static const std::regex route(R"(^/([0-9a-fA-F]{40})/(create|remove|next|\d{1,6})(/stats\.json)?$)");

@@ -25,6 +25,7 @@
 #include "playerbackendcontract.h"
 
 namespace MpvOutput { class Policy; }
+class RefreshWorker;
 class QProcess;
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -197,6 +198,7 @@ public:
         return status;
     }
     Q_INVOKABLE void refreshDisplay();
+    Q_INVOKABLE void setMatchRefreshRate(bool enabled);
     Q_INVOKABLE void refreshAudioOutput();
     Q_INVOKABLE QVariant playbackStat(const QString &name);
     Q_INVOKABLE void seekExact(double value);
@@ -225,6 +227,8 @@ public:
     // (2026-09-19 drop-burst diagnosis). Skips silently if a batch is already in flight; the
     // next timer tick wins, so one slow batch can never queue up behind another.
     Q_INVOKABLE void requestPlaybackStatsAsync();
+    Q_PROPERTY(QVariantMap playbackDiagnostics READ playbackDiagnostics NOTIFY playbackDiagnosticsChanged)
+    QVariantMap playbackDiagnostics() const { return m_playbackDiagnostics; }
     Q_INVOKABLE QString captureFrame(const QString &title = QString(), const QString &subtitle = QString());
     Q_INVOKABLE QUrl captureDockFrame(unsigned int frame)
     {
@@ -282,6 +286,7 @@ Q_SIGNALS:
     // One aggregated stats map (mpv property names as keys) per requestPlaybackStatsAsync()
     // batch. Emitted once, only when every property of the batch has answered.
     void playbackStatsReady(QVariantMap stats);
+    void playbackDiagnosticsChanged();
 
 private:
     friend class tst_journey_play_video;
@@ -290,6 +295,10 @@ private:
     QVariantMap m_outputStatus;
     QVariantMap m_displayStatus;
     QPointer<QWindow> m_displayHost;
+    void updateRefreshRate();
+    bool m_matchRefreshRate = false;
+    QPointer<QWindow> m_refreshHost;
+    std::unique_ptr<RefreshWorker> m_refreshWorker;
     quint64 m_displaySerial{0};
     bool m_outputConfigured{false};
     void handlePlaybackEvent(const mpv_event &event);
@@ -338,6 +347,11 @@ private:
     QStringList m_statsBatchProperties;
     QVariantMap m_statsBatchValues;
     int m_statsBatchPending = 0;
+    quint64 m_statsGeneration = 0;
+    QVariantMap m_playbackDiagnostics;
+    quint64 m_profileGeneration = 0;
+    QMap<int, QString> m_streamProfiles;
+    void probeLocalProfiles();
     void onAsyncReply(const QVariant &data, mpv_event event);
     QString formatTime(const double time) const;
     QVariantList tracksForType(const QString &type) const;

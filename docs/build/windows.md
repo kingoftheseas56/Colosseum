@@ -64,6 +64,14 @@ cmake --build "$Deps\mpvqt-build" --target install
 
 Point MPVQT_PREFIX and the runtime DLL search path at this install. The packaged app uses the MpvQt DLL from that dependency alongside libmpv. Stock MpvQt remains supported for source builds and uses the embedded OpenGL presentation.
 
+For an offline comparison, run the following with the directory containing both verified package DLLs and the PID of an already running Developer Edition from the selected build.
+
+~~~powershell
+.\dev.bat --check-mpv-parity "D:\verified-runtime" 1234
+~~~
+
+The check inspects loaded module paths and hashes the files on disk. It fails on a different executable, missing or duplicate modules, differing bytes or conflicting app-local copies. It never builds, launches, downloads or changes DLL selection. Ordinary launches still use the existing app-local custom libmpv 0.42.0 where installed. A mismatch with the packaged version is expected until both builds use the same verified binaries. See the [portable packaging instructions](../../tools/developer-edition/README.md#building-from-source) for optional verification against pinned DLL hashes.
+
 ## Configure
 
 From the repository root:

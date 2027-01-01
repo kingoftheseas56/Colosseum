@@ -1,4 +1,7 @@
 #include "seekthumbnailer.h"
+#include "streampreview.h"
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QQuickPaintedItem>
@@ -102,6 +105,56 @@ int main(int argc, char **argv)
     assert(result.isEmpty());
     thumbs.request(stream, 5);
     assert(!result.isEmpty());
+    const QString watched = result;
+    quint64 ticket = 0;
+    int jobs = 0;
+    qint64 requested = -1;
+    auto provider = QObject::connect(&thumbs, &SeekThumbnailer::bufferedFrameRequested,
+        [&](quint64 id, const QUrl &source, qint64 bucket) {
+            assert(source == stream && id > ticket);
+            ticket = id;
+            requested = bucket;
+            ++jobs;
+        });
+    QImage unseen(160, 90, QImage::Format_RGB32);
+    unseen.fill(Qt::green);
+    for (int t = 700; t <= 900; ++t) thumbs.request(stream, t);
+    assert(jobs == 1 && requested == 700 && result.isEmpty());
+    thumbs.finishBufferedFrame(ticket, stream, 701, unseen);
+    assert(jobs == 2 && requested == 900 && result.isEmpty());
+    thumbs.finishBufferedFrame(ticket, local, 902, unseen);
+    assert(result.isEmpty());
+    thumbs.finishBufferedFrame(ticket, stream, 905, unseen);
+    assert(result.isEmpty());
+    thumbs.request(stream, 902);
+    const auto cancelled = ticket;
+    thumbs.cancelSample();
+    thumbs.request(stream, 902);
+    thumbs.finishBufferedFrame(cancelled, stream, 902, unseen);
+    assert(result.isEmpty() && ticket != cancelled);
+    thumbs.finishBufferedFrame(ticket, stream, 902, unseen);
+    decoded = QImage::fromData(QByteArray::fromBase64(result.section(',', 1).toLatin1()));
+    assert(last == 900 && decoded.size() == unseen.size() && decoded.pixelColor(0, 0).green() > 200);
+    thumbs.request(stream, 904);
+    assert(!result.isEmpty() && jobs == 4);
+    thumbs.request(stream, 5);
+    assert(result == watched && jobs == 4);
+    thumbs.request(stream, 900);
+    assert(result.isEmpty());
+    thumbs.finishBufferedFrame(ticket, stream, 901, {});
+    thumbs.request(stream, 900);
+    const auto beforeReload = ticket;
+    thumbs.reset();
+    thumbs.request(stream, 900);
+    thumbs.finishBufferedFrame(beforeReload, stream, 901, unseen);
+    assert(result.isEmpty() && ticket != beforeReload);
+    thumbs.sample(&video, stream, 900);
+    for (int i = 0; result.isEmpty() && i < 1000; ++i) pump();
+    const auto rendered = result;
+    thumbs.finishBufferedFrame(ticket, stream, 901, unseen);
+    assert(!rendered.isEmpty() && result == rendered);
+    QObject::disconnect(provider);
+    puts("PASS buffered frame handoff, sweep coalescing, timestamp, cancellation, reload and watched precedence");
     thumbs.sample(&video, stream, 700);
     thumbs.request(QUrl("https://example.invalid/other"), 5);
     assert(result.isEmpty());
@@ -109,4 +162,43 @@ int main(int argc, char **argv)
     thumbs.request(stream, 700);
     assert(result.isEmpty());
     puts("PASS JPEG pixels, 10000 hovers, miss, seek cancellation, same-URL reload, 128-entry eviction, source change");
+
+    // Synthetic local cache owner. The second scene has never been rendered.
+    QTcpServer cache;
+    assert(cache.listen(QHostAddress::LocalHost));
+    const QString path = "/" + QString(40, 'a') + "/2";
+    const QUrl movie(QStringLiteral("http://127.0.0.1:%1").arg(cache.serverPort()) + path);
+    assert(StreamPreview::endpoint(movie).isEmpty());
+    StreamPreview::owner = &cache;
+    StreamPreview::active = movie;
+    assert(StreamPreview::endpoint(movie).path() == "/preview" + path + "/0/16777216");
+    assert(StreamPreview::endpoint(QUrl(movie.toString() + "?x=1")).isEmpty());
+    assert(StreamPreview::endpoint(stream).isEmpty());
+    QProcess generate;
+    generate.start("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "color=red:s=160x90:r=5:d=5",
+        "-f", "lavfi", "-i", "color=blue:s=160x90:r=5:d=2", "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "ffv1", "-f", "matroska", "pipe:1"});
+    assert(generate.waitForFinished(15000) && generate.exitCode() == 0);
+    const auto clip = generate.readAllStandardOutput();
+    assert(!clip.isEmpty());
+    int reads = 0;
+    QObject::connect(&cache, &QTcpServer::newConnection, [&] {
+        auto *socket = cache.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+            if (!socket->canReadLine()) return;
+            assert(socket->readLine().trimmed() == "GET /preview" + path.toLatin1() + "/0/16777216 HTTP/1.1");
+            socket->readAll();
+            ++reads;
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\nContent-Length: "
+                + QByteArray::number(clip.size()) + "\r\n\r\n" + clip);
+            socket->disconnectFromHost();
+        });
+    });
+    thumbs.request(movie, 6);
+    for (int i = 0; result.isEmpty() && i < 4000; ++i) pump();
+    decoded = QImage::fromData(QByteArray::fromBase64(result.section(',', 1).toLatin1()));
+    assert(reads == 1 && last == 5 && !decoded.isNull() && decoded.pixelColor(10, 10).blue() > 200);
+    thumbs.request(movie, 7);
+    assert(reads == 1 && !result.isEmpty());
+    puts("PASS bounded cache request and decoded unseen blue scene at five seconds");
 }

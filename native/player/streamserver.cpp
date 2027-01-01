@@ -21,6 +21,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
+#include "streampreview.h"
 #include <memory>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
@@ -289,6 +290,14 @@ StreamServer::StreamServer(quint16 servicePort, QObject *parent, const QString &
     : QObject(parent), m_servicePort(servicePort), m_cacheDirectory(cacheDirectory)
 {
     m_nam = new QNetworkAccessManager(this);
+    connect(this, &StreamServer::readyChanged, this, [this] {
+        if (!ready() && StreamPreview::owner == this)
+            StreamPreview::owner.clear();
+    });
+    connect(this, &StreamServer::streamReady, this, [this](const QString &url) {
+        StreamPreview::active = QUrl(url);
+        StreamPreview::owner = ready() ? this : nullptr;
+    });
 }
 
 StreamServer::~StreamServer()

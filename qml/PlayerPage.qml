@@ -3647,6 +3647,8 @@ Item {
         root.resetRecoveryResume()
         var t = target || ({})
         var remoteUrl = String(t.streamUrl || "")
+        // A new Arriving source gets one reconnect. Same-source reloads bypass this entry.
+        root.streamRetryCount = 0
         root.arrivingStreamUrl = ""
         root.arrivingStreamHeaders = ({})
         root.clearActiveDirectHeaders()

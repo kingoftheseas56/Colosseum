@@ -10,11 +10,25 @@ Item {
     required property var settings
     property string page: ""
     property string video: "default"
+    property string rate: "off"
+    readonly property bool canMatch: Qt.platform.os === "windows" && player
+        && typeof player.setMatchRefreshRate === "function"
+    readonly property var rates: ({"off": qsTr("Off"), "fullscreen": qsTr("Match in fullscreen")})
     property string device: ""
     property var codecs: []
     property bool armed: false
     property bool started: false
     readonly property var status: player ? player.outputStatus || {} : {}
+    readonly property var diagnostics: player && visible && !page ? player.playbackDiagnostics || {} : {}
+    Timer {
+        interval: 1000
+        repeat: true
+        triggeredOnStart: true
+        running: panel.visible && !panel.page && !!panel.player
+                 && typeof panel.player.requestPlaybackStatsAsync === "function"
+        onTriggered: panel.player.requestPlaybackStatsAsync()
+    }
+    readonly property var source: player && visible && !page ? player.sourceVideo || {} : {}
     readonly property var devices: status.devices || {}
     readonly property string sound: settings ? settings.loudnessMode || "off" : "off"
     readonly property var videoLabels: ({"default": qsTr("Player default"), "hdr": qsTr("Automatic HDR"), "sdr": qsTr("Map HDR to SDR")})
@@ -32,6 +46,10 @@ Item {
         if (!player || !settings) return
         let saved = {}
         try { saved = JSON.parse(settings.outputPreferencesJson) || {} } catch (_) {}
+        if (canMatch) {
+            rate = saved.matchRefreshRate === true ? "fullscreen" : "off"
+            player.setMatchRefreshRate(rate === "fullscreen")
+        }
         if (Object.keys(videoLabels).includes(saved.video)) video = saved.video
         if (typeof saved.device === "string" && saved.device.indexOf("/") > 0) device = saved.device
         if (device && Array.isArray(saved.codecs))
@@ -45,7 +63,7 @@ Item {
             player.refreshDisplay()
     }
     function apply() {
-        settings.outputPreferencesJson = JSON.stringify({video, device, codecs})
+        settings.outputPreferencesJson = JSON.stringify({video, device, codecs, matchRefreshRate: rate === "fullscreen"})
         started = player.configureOutput(video, device, armed && sound === "off" ? codecs : [])
     }
     onSoundChanged: {
@@ -63,6 +81,10 @@ Item {
             page = ""
             return
         }
+        if (section === "rate" && canMatch) {
+            rate = key
+            player.setMatchRefreshRate(rate === "fullscreen")
+        }
         if (section === "video") video = key
         if (section === "device") {
             device = key
@@ -79,6 +101,33 @@ Item {
         }
         if (section !== "sound") apply()
         if (section !== "formats" || key === "enable") page = ""
+    }
+    function knownText(value) {
+        return typeof value === "string" && !/^(unknown|n\/a)$/i.test(value.trim()) ? value.trim() : ""
+    }
+    readonly property string sourceSummary: {
+        const parts = []
+        if (source.width > 0 && source.height > 0)
+            parts.push(source.width + "×" + source.height)
+        const codec = knownText(source.codec)
+        if (codec) parts.push(codec.toUpperCase())
+        const hdr = knownText(diagnostics.sourceHdr)
+        if (hdr) parts.push(hdr)
+        const audio = knownText(diagnostics.sourceAudio)
+        if (audio) parts.push(audio)
+        return parts.join(" · ")
+    }
+    readonly property string playbackSummary: {
+        const parts = []
+        const dropped = diagnostics.droppedFrames
+        const cache = diagnostics.cacheSeconds
+        const hw = knownText(diagnostics.hwdec)
+        if (Number.isInteger(dropped) && dropped >= 0)
+            parts.push(qsTr("Dropped frames %1").arg(dropped))
+        if (Number.isFinite(cache) && cache >= 0)
+            parts.push(qsTr("Cache %1 s").arg(cache.toFixed(1)))
+        if (hw) parts.push(hw === "no" ? qsTr("Software decoding") : qsTr("HW %1").arg(hw))
+        return parts.join(" · ")
     }
     function outputSummary() {
         // Only readbacks belong here. A chosen policy or an HDR-capable
@@ -110,10 +159,10 @@ Item {
         : status.audioDecision === "allow-listed" ? encodedFormat || qsTr("Requested") : qsTr("Unavailable")
     readonly property var sections: ({"video": qsTr("Video"), "sound": qsTr("Sound"),
                                      "device": qsTr("Audio device"), "formats": qsTr("Passthrough")})
-    readonly property var options: page === "video" ? videoLabels : page === "sound" ? sounds
+    readonly property var options: page === "rate" ? rates : page === "video" ? videoLabels : page === "sound" ? sounds
         : page === "device" ? Object.assign({"": qsTr("Player default")}, devices)
         : page === "formats" ? formats : sections
-    readonly property var values: ({"video": /^(rejected|restore-failed|renderer-unsupported)/.test(status.videoDecision)
+    readonly property var values: ({"rate": rates[rate], "video": /^(rejected|restore-failed|renderer-unsupported)/.test(status.videoDecision)
                                               ? qsTr("Mapping unavailable") : videoLabels[video],
                                     "sound": sounds[sound],
                                     "device": !device ? qsTr("Player default") : status.deviceSelected ? devices[device] : qsTr("Unavailable"),
@@ -189,8 +238,8 @@ Item {
                 visible: !!panel.page
                 objectName: "playerOutputBack"
                 label: qsTr("Back")
-                value: panel.sections[panel.page] || ""
-                onTriggered: panel.page = ""
+                value: panel.page === "rate" ? qsTr("Refresh rate") : panel.sections[panel.page] || ""
+                onTriggered: panel.page = panel.page === "rate" ? "video" : ""
             }
             Repeater {
                 id: choices
@@ -210,23 +259,43 @@ Item {
                 }
             }
             Choice {
+                objectName: "playerOutputRefresh"
+                visible: panel.canMatch && panel.page === "video"
+                label: qsTr("Refresh rate")
+                value: panel.rates[panel.rate]
+                onTriggered: panel.page = "rate"
+            }
+            Choice {
                 objectName: "playerOutputEnable"
                 visible: panel.page === "formats"
                 enabled: panel.receiver && panel.sound === "off" && panel.codecs.length > 0
                 label: panel.needsConfirmation ? qsTr("Enable passthrough") : qsTr("Disable passthrough")
                 onTriggered: panel.select("formats", "enable")
             }
-            Text {
-                objectName: "playerOutputStatus"
-                visible: !panel.page || panel.page === "formats"
+            component Readout: Text {
+                visible: !panel.page && !!text
                 width: parent.width
-                topPadding: lineCount > 1 ? 0 : 6
                 horizontalAlignment: Text.AlignHCenter
-                text: panel.page === "formats" ? qsTr("Choose only formats your receiver supports.") : panel.outputSummary()
-                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
                 color: theme.inkDim
                 font.family: theme.hud
                 font.pixelSize: 12
+            }
+            Readout {
+                objectName: "playerOutputStatus"
+                visible: !panel.page || panel.page === "formats"
+                topPadding: lineCount > 1 ? 0 : 6
+                text: panel.page === "formats" ? qsTr("Choose only formats your receiver supports.")
+                    : panel.sourceSummary ? qsTr("Output  %1").arg(panel.outputSummary()) : panel.outputSummary()
+            }
+            Readout {
+                objectName: "playerOutputSource"
+                text: panel.sourceSummary ? qsTr("Source  %1").arg(panel.sourceSummary) : ""
+            }
+            Readout {
+                objectName: "playerOutputPlayback"
+                text: panel.playbackSummary
             }
         }
     }

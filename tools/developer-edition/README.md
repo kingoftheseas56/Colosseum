@@ -25,6 +25,8 @@ Use the Windows toolchain and dependency setup in docs/build/windows.md. Configu
 python tools/developer-edition/package_windows.py "D:\Colosseum Developer" --build native/build-msvc --ffmpeg "D:\verified-runtime\ffmpeg"
 ```
 
+Optionally pass `--mpv-pins <file>` with a reviewed JSON object mapping `libmpv-2.dll` and `MpvQt.dll` to their SHA-256 hashes. The packager checks the SDK inputs and the staged DLLs. Use hashes from the intended reference runtime. Without the option the normal SDK packaging workflow is unchanged.
+
 Use a verified Stremio payload as for the consumer release. The destination must be new and outside the checkout. This creates a private portable build, not a public installer. Run doctor and verify on the staged copy. Use a separate clean consumer build for publication.
 
 If the Qt kit lacks WebP support, pass --webp-plugin with a matching qwebp.dll. For software rendering on machines without OpenGL drivers, pass --software-gl with the Qt opengl32sw.dll. Disable any stale Live++ SDK selection in a reused CMake cache.

@@ -1,5 +1,6 @@
 #include "player/mpvitem.h"
 #include "player/mpvoutput.h"
+#include "player/mpvsourceprofiles.h"
 
 #include <QQuickWindow>
 #include <QtTest>
@@ -44,8 +45,28 @@ const MpvOutput::Request receiver{"default", "wasapi/receiver", {"ac3", "truehd"
 class tst_mpvoutput final : public QObject
 {
     Q_OBJECT
+private:
+#include "audio_recovery_cases.h"
 private Q_SLOTS:
+    void recoverPcm() { automaticPcmRecovery(); }
+    void guardPcm() { pcmRecoveryGuards(); }
     void displayEvidence() { MpvDisplayCases::run(); }
+
+    void sourceProfiles()
+    {
+        const auto labels = MpvSourceProfiles::parse(R"json({
+            "streams":[{"index":1,"codec_name":"truehd","profile":"TrueHD"},
+                       {"index":2,"codec_name":"eac3","profile":"Dolby Digital Plus + Dolby Atmos"},
+                       {"index":3,"codec_name":"dts","profile":"DTS-HD MA + DTS:X"},
+                       {"index":4,"codec_name":"dts","profile":"DTS-HD MA"}],
+            "frames":[{"stream_index":0,"side_data_list":[{"side_data_type":"HDR Dynamic Metadata SMPTE2094-40"}]}]
+        })json");
+        QCOMPARE(labels.size(), 3);
+        QCOMPARE(labels.value(0), "HDR10+");
+        QCOMPARE(labels.value(2), "Dolby Atmos");
+        QCOMPARE(labels.value(3), "DTS:X");
+        QVERIFY(MpvSourceProfiles::parse("broken").isEmpty());
+    }
 
     void namedRoutes()
     {
@@ -551,6 +572,12 @@ private Q_SLOTS:
         QTRY_VERIFY(item->decodedWidth() > 0 && item->position() > 0.2);
         QCOMPARE(item->playbackStat("videoTransfer").toString(), "pq");
         QCOMPARE(item->sourceVideo().value("transfer").toString(), "pq");
+        QSignalSpy batches(item, &MpvItem::playbackStatsReady);
+        item->requestPlaybackStatsAsync();
+        QTRY_COMPARE(batches.size(), 1);
+        QCOMPARE(item->playbackDiagnostics().value("sourceHdr").toString(), "HDR (PQ)");
+        QVERIFY(item->playbackDiagnostics().contains("droppedFrames"));
+        QVERIFY(!item->sourceVideo().contains("dolbyVisionProfile"));
         QVERIFY(!item->sourceVideo().value("codec").toString().isEmpty());
         QVERIFY(item->sourceVideo().value("height").toInt() > 0);
         QCOMPARE(item->getProperty("dither").toString(), "fruit");
@@ -569,6 +596,7 @@ private Q_SLOTS:
         item->stopPlayback();
         QTRY_COMPARE(value("videoDecision"), "idle");
         QTRY_VERIFY(item->sourceVideo().isEmpty());
+        QVERIFY(item->playbackDiagnostics().isEmpty());
         QVERIFY(errors.isEmpty());
     }
 };

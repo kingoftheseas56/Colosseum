@@ -12,10 +12,14 @@ TestCase {
     QtObject {
         id: backend
         property var outputStatus: ({})
+        property var sourceVideo
+        property var playbackDiagnostics
         property string loudnessMode: "off"
         property string outputPreferencesJson: "{}"
         property var calls: []
         property int displayRefreshes: 0
+        property bool matchRate: false
+        function setMatchRefreshRate(enabled) { matchRate = enabled }
         function refreshDisplay() { displayRefreshes++ }
         function configureOutput(video, device, codecs) {
             calls.push({video, device, codecs})
@@ -48,7 +52,59 @@ TestCase {
         backend.displayRefreshes = 0
         backend.outputPreferencesJson = "{}"
         backend.outputStatus = {}
+        backend.sourceVideo = undefined
+        backend.playbackDiagnostics = undefined
         backend.loudnessMode = "off"
+    }
+    function test_diagnostics() {
+        const panel = createTemporaryObject(component, this, {width: 220})
+        verify(panel)
+        const source = findChild(panel, "playerOutputSource")
+        const output = findChild(panel, "playerOutputStatus")
+        const playback = findChild(panel, "playerOutputPlayback")
+        verify(!source.visible && !playback.visible)
+        backend.sourceVideo = {width: 3840, height: 2160, codec: "hevc", fps: 24}
+        backend.playbackDiagnostics = {sourceHdr: "Dolby Vision P8", sourceAudio: "eac3",
+                                       droppedFrames: 0, cacheSeconds: 1.26, hwdec: "d3d11va"}
+        backend.outputStatus = {targetGamma: "bt.1886", audioOutput: "pcm"}
+        compare(source.text, "Source  3840×2160 · HEVC · Dolby Vision P8 · eac3")
+        compare(output.text, "Output  SDR target · PCM")
+        compare(playback.text, "Dropped frames 0 · Cache 1.3 s · HW d3d11va")
+        tryVerify(() => source.lineCount > 1 && playback.visible && playback.y >= source.y + source.height)
+        panel.page = "formats"
+        verify(!source.visible && !playback.visible)
+        compare(output.text, "Choose only formats your receiver supports.")
+        panel.page = ""
+        backend.playbackDiagnostics = {droppedFrames: 3, cacheSeconds: 0, hwdec: "no"}
+        compare(playback.text, "Dropped frames 3 · Cache 0.0 s · Software decoding")
+        compare(source.text, "Source  3840×2160 · HEVC")
+        backend.sourceVideo = {}
+        backend.playbackDiagnostics = {droppedFrames: -1, cacheSeconds: null, hwdec: "unknown"}
+        verify(!source.visible && !playback.visible)
+        compare(output.text, "SDR target · PCM")
+    }
+    function test_refreshPreference() {
+        const panel = createTemporaryObject(component, this)
+        verify(panel)
+        compare(panel.canMatch, Qt.platform.os === "windows")
+        if (!panel.canMatch) {
+            verify(!panel.sections.rate)
+            return
+        }
+        verify(!backend.matchRate)
+        mouseClick(findChild(panel, "playerOutput__video"))
+        tryCompare(panel, "page", "video")
+        waitForRendering(panel)
+        mouseClick(findChild(panel, "playerOutputRefresh"))
+        tryCompare(panel, "page", "rate")
+        waitForRendering(panel)
+        mouseClick(findChild(panel, "playerOutput_rate_fullscreen"))
+        verify(backend.matchRate)
+        verify(JSON.parse(backend.outputPreferencesJson).matchRefreshRate)
+        const restored = createTemporaryObject(component, this)
+        compare(restored.rate, "fullscreen")
+        restored.select("rate", "off")
+        verify(!backend.matchRate)
     }
     function test_menu() {
         const menu = createTemporaryObject(audioComponent, this)
