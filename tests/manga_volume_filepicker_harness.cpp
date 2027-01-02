@@ -58,6 +58,19 @@ int main()
             "no comic archive present → NoArchive");
     require(pick("2", files({"Series v05.cbz"})).failure == PickFailure::TargetMissing,
             "archive present but target volume absent → TargetMissing");
+    require(pick("10", files({"[Tuxedo Time - Pocket Sized] Dragon Ball Kanzenban 10.cbz"})).index == 0,
+            "Kanzenban edition number identifies the requested archive");
+    require(pick("10", files({"[Tuxedo Time] Dragon Ball Kanzenban 10.cbz"})).index == 0,
+            "the full-size Kanzenban archive also matches");
+    require(pick("10", files({"[Tuxedo Time] Dragon Ball Kanzenban 11.cbz"})).failure
+                == PickFailure::TargetMissing,
+            "a different Kanzenban volume is rejected");
+    require(pick("10", files({"Dragon Ball Kanzenban 10a.cbz", "Dragon Ball 10.cbz"})).failure
+                == PickFailure::TargetMissing,
+            "partial labels and bare numbers are not exact volume evidence");
+    require(pick("10", files({"Dragon Ball Kanzenban 10-12.cbz"})).failure
+                == PickFailure::CombinedArchive,
+            "combined Kanzenban volumes cannot be downloaded as one volume");
     require(pick("2", files({"Series Volumes 1-3.cbz"})).failure == PickFailure::CombinedArchive,
             "single inclusive-range archive → CombinedArchive");
     require(pick("2", files({"Series v02.cbz", "Series Volume 02.cbr"})).failure == PickFailure::Ambiguous,

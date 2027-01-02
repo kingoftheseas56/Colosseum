@@ -45,6 +45,16 @@ const QRegularExpression& namedRegex()
     return re;
 }
 
+const QRegularExpression& kanzenbanRegex()
+{
+    // Some releases put "V10" in the listing but name the archive
+    // "Series Kanzenban 10". Require the edition label and a final number or span.
+    static const QRegularExpression re(
+        QStringLiteral(R"(\bkanzenban\s+([0-9]+(?:\.[0-9]+)?)(?:\s*-\s*([0-9]+(?:\.[0-9]+)?))?\s*$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re;
+}
+
 QString normalizedIntPart(const QString& digits)
 {
     QString d = digits;
@@ -173,6 +183,20 @@ VolumeCoverage detectCoverage(const QString& text, EvidenceSource source)
             coverage.lo = named;
             coverage.hi = named;
         }
+        return coverage;
+    }
+
+    const auto km = kanzenbanRegex().match(text);
+    if (!km.hasMatch())
+        return coverage;
+
+    const VolumeLabel lo = makeLabel(km.captured(1));
+    const bool isRange = km.hasCaptured(2);
+    const VolumeLabel hi = isRange ? makeLabel(km.captured(2)) : lo;
+    if (numericCompare(lo.canonical, hi.canonical) <= 0) {
+        coverage.kind = isRange ? CoverageKind::Range : CoverageKind::Single;
+        coverage.lo = lo;
+        coverage.hi = hi;
     }
     return coverage;
 }
